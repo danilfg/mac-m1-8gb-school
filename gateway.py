@@ -70,7 +70,7 @@ def complete(body):
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
-    def allowed(self): return self.headers.get("Host")==HOST and not self.headers.get("Origin")
+    def allowed(self): return self.headers.get("Host") in (HOST,"localhost:8765") and not self.headers.get("Origin")
     def send(self,status,data):
         b=json.dumps(data,ensure_ascii=False).encode()
         self.send_response(status);self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Content-Length",str(len(b)));self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(b)
@@ -103,4 +103,4 @@ class Handler(BaseHTTPRequestHandler):
         except Exception: self.send(503,{"error":{"message":"Модель или модератор недоступны. Обратись к родителю.","type":"service_unavailable"}})
         finally: LOCK.release()
 
-if __name__=="__main__": ThreadingHTTPServer(("127.0.0.1",8765),Handler).serve_forever()
+if __name__=="__main__": ThreadingHTTPServer((os.getenv("TUTOR_BIND","127.0.0.1"),8765),Handler).serve_forever()
