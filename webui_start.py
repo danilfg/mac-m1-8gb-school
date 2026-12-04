@@ -1,5 +1,5 @@
 """Start original Open WebUI with conservative local-only defaults."""
-import os, json
+import os, json, subprocess
 from pathlib import Path
 base=Path(__file__).resolve().parent
 data=base/"webui-data"
@@ -26,5 +26,7 @@ bootstrap=data/"bootstrap.json"
 if bootstrap.exists():
  settings.update(json.loads(bootstrap.read_text()))
 os.environ.update(settings)
-exe=base/"webui-venv/bin/open-webui"
-os.execv(str(exe),[str(exe),"serve","--host","127.0.0.1","--port","8080"])
+exe=base/("webui-venv/Scripts/open-webui.exe" if os.name=="nt" else "webui-venv/bin/open-webui")
+args=[str(exe),"serve","--host","127.0.0.1","--port","8080"]
+if os.name=="nt":raise SystemExit(subprocess.call(args))
+os.execv(str(exe),args)
