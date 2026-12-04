@@ -11,12 +11,14 @@ A local school and coding assistant for MacBook Air M1 / 8 GB. Uses original Ope
 | Platform | Installer | Status |
 |---|---|---|
 | macOS Apple Silicon | `StudyTutor-macOS-arm64.zip` | Native build |
-| Windows 10/11 x64 | `StudyTutor-Windows-x64.exe` | Native build; release gated by integration test |
+| Windows 10/11 x64 | `StudyTutor-Windows-x64.exe` | Native build; CI integration test passed |
 | Intel Mac | — | Not supported yet: Open WebUI / PyTorch dependency conflict |
 | Linux | — | Native installer not ready |
 | Windows ARM | — | Not supported yet |
 
 [Releases](https://github.com/danilfg/mac-m1-8gb-school/releases) · [Native build](https://github.com/danilfg/mac-m1-8gb-school/actions/workflows/release-universal.yml)
+
+[Published 0.6.0 release for both platforms](https://github.com/danilfg/mac-m1-8gb-school/releases/tag/v0.6.0). Subsequent platform releases publish independently; Windows failures do not block macOS. Full installation and real inference on physical devices remain unverified.
 
 No Docker, WSL or BIOS virtualization changes are required. The old container-based 0.5.0 edition is unsupported; previous releases remain historical archives. Preserve existing data before migration; container data migration is not automatic.
 
