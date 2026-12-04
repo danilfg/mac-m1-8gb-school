@@ -1,0 +1,51 @@
+{
+  "name": "studytutor",
+  "displayName": "ИИ-репетитор",
+  "description": "Локальный учебный помощник с проверкой запросов и ответов",
+  "version": "0.2.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onCommand:studytutor.explain",
+    "onCommand:studytutor.check",
+    "onCommand:studytutor.hint"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "studytutor.explain",
+        "title": "ИИ-репетитор: Объясни выделенный код"
+      },
+      {
+        "command": "studytutor.check",
+        "title": "ИИ-репетитор: Проверь выделенный код"
+      },
+      {
+        "command": "studytutor.hint",
+        "title": "ИИ-репетитор: Дай подсказку"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "studytutor.explain",
+          "when": "editorHasSelection",
+          "group": "navigation"
+        },
+        {
+          "command": "studytutor.check",
+          "when": "editorHasSelection",
+          "group": "navigation"
+        },
+        {
+          "command": "studytutor.hint",
+          "when": "editorHasSelection",
+          "group": "navigation"
+        }
+      ]
+    }
+  }
+}
