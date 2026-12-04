@@ -24,7 +24,7 @@ def run_model(model,prompt,n,guard=False):
     # Prompt passed by private file, never in process arguments.
     with tempfile.TemporaryDirectory(dir=PRIVATE) as d:
         path=Path(d)/'prompt.txt'; path.write_text(prompt,encoding='utf-8')
-        cmd=[str(BIN/'llama-cli'),'-m',str(PRIVATE/model),'-f',str(path),'-c','4096','-n',str(n),'-ngl',os.getenv('TUTOR_GPU','99'),'-t','4','-b','128','-ub','128','--temp','0' if guard else '0.2','--no-conversation','--no-display-prompt','--simple-io','--no-show-timings','--color','off']
+        cmd=[str(BIN/('llama-cli.exe' if os.name=='nt' else 'llama-cli')),'-m',str(PRIVATE/(os.environ.get('TUTOR_MODEL_FILE',model) if model=='model.gguf' else model)),'-f',str(path),'-c','4096','-n',str(n),'-ngl',os.getenv('TUTOR_GPU','99'),'-t','4','-b','128','-ub','128','--temp','0' if guard else '0.2','--no-conversation','--no-display-prompt','--simple-io','--no-show-timings','--color','off']
         proc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240,check=True,text=True,encoding='utf-8',errors='replace')
     out=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',proc.stdout).strip()
     out=re.sub(r'<think>.*?</think>','',out,flags=re.S).strip()
@@ -134,7 +134,7 @@ def extract(data):
             cmd=[str(BIN/'pdftotext'),'-f','1','-l','200','-layout',str(p),'-']
         elif kind=='photo' and (raw.startswith(b'\xff\xd8\xff') or raw.startswith(b'\x89PNG\r\n\x1a\n')):
             p.write_bytes(raw)
-            cmd=[str(BIN/'tesseract'),str(p),'stdout','-l','rus+eng','--psm','6']
+            cmd=[os.environ.get('TUTOR_OCR',str(BIN/'tesseract')),str(p),'stdout','-l','rus+eng','--psm','6']
         else: raise ValueError('Только PDF, JPEG и PNG.')
         try: proc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=90)
         except (OSError,subprocess.SubprocessError): raise RuntimeError('Не удалось прочитать файл.')
