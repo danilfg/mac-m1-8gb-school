@@ -131,7 +131,7 @@ final class Wizard: NSObject, NSApplicationDelegate {
         if thonny.state == .on { apps.append("thonny") }
         if vscode.state == .on { apps.append("visual-studio-code") }
         let profile = modelMenu.indexOfSelectedItem == 1 ? "4B" : "2B"
-        let command = "TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_CONFIRMED=1 /bin/bash \(quote(resources.appendingPathComponent("Install.command").path))"
+        let command = "TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_CONFIRMED=1 TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path))"
         // Open a temporary executable .command through LaunchServices; no password is stored.
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("StudyTutor-\(UUID().uuidString).command")
         let script = "#!/bin/bash\nrm -f -- \"$0\"\n" + command + "\n"
