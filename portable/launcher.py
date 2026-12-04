@@ -1,4 +1,4 @@
-"""Cross-platform StudyTutor installer/launcher. Docker access is for parents only."""
+"""Native Windows StudyTutor installer/launcher."""
 import os
 import platform
 import queue
@@ -13,8 +13,6 @@ import urllib.request
 import webbrowser
 
 BASE=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parents[1]))
-COMPOSE=BASE/"portable"/"compose.yml"
-DOCKER_URL="https://docs.docker.com/get-docker/"
 URL="http://127.0.0.1:8080/"
 IS_WIN=platform.system()=="Windows"
 IS_MAC=platform.system()=="Darwin"
@@ -48,9 +46,6 @@ def ram_gib():
             return round(os.sysconf("SC_PHYS_PAGES")*os.sysconf("SC_PAGE_SIZE")/1073741824)
     except Exception:pass
     return None
-
-def compose_args(*args):
-    return ["docker","compose","-f",str(COMPOSE),*args]
 
 class Wizard:
     def __init__(self,root):
@@ -97,15 +92,13 @@ class Wizard:
         self.notice=ttk.Label(self.frame,wraplength=680);self.notice.grid(row=9,column=0,columnspan=2,sticky="w",pady=(0,10))
         self.log=tk.Text(self.frame,height=11,wrap="word",state="disabled");self.log.grid(row=10,column=0,columnspan=2,sticky="nsew")
         row=ttk.Frame(self.frame);row.grid(row=11,column=0,columnspan=2,sticky="ew",pady=(14,0))
-        self.docker_btn=ttk.Button(row,command=lambda:webbrowser.open(DOCKER_URL));self.docker_btn.pack(side="left")
-        if IS_WIN:self.docker_btn.pack_forget()
         self.open_btn=ttk.Button(row,command=self.open_chat);self.open_btn.pack(side="right",padx=(8,0))
         self.install_btn=ttk.Button(row,command=self.install);self.install_btn.pack(side="right")
         self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.refresh();root.after(100,self.poll)
 
     def t(self,ru,en): return en if self.lang.get()=="English" else ru
-    def need(self): return ((20 if IS_WIN else 30) if self.profile.get()=="2B" else (22 if IS_WIN else 32))+(1 if self.vscode.get() else 0)
+    def need(self): return (20 if self.profile.get()=="2B" else 22)+(1 if self.vscode.get() else 0)
     def refresh(self):
         self.heading.configure(text=self.t("Установка ИИ-репетитора","Install StudyTutor"))
         hardware=platform.system()+" "+platform.machine()+" • "+str(self.memory or "?")+" GiB RAM • CPU"
@@ -116,14 +109,13 @@ class Wizard:
         self.models[1].configure(text=self.t("4B (~2,8 ГБ; RAM 16 ГБ)","4B (~2.8 GB; 16 GB RAM)"))
         low=self.profile.get()=="4B" and (self.memory is None or self.memory<16)
         self.warning.configure(text=self.t("Для Qwen3.5 4B рекомендуется 16 ГБ RAM. На 8 ГБ возможны зависания, медленные ответы и подкачка. Лучше выбрать 2B.","Qwen3.5 4B recommends 16 GB RAM. With 8 GB it may be slow or freeze. Choose 2B for better stability.") if low else "")
-        self.mandatory.configure(text=self.t("Автоматически: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. Docker не нужен.","Automatic: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. No Docker required.") if IS_WIN else self.t("Обязательно: Docker, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF.","Required: Docker, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF."))
-        self.thonny_box.configure(text=self.t("Thonny — изучение Python","Thonny — learn Python") if IS_WIN else self.t("Thonny (ссылка на установку)","Thonny (installer link)"))
-        self.vscode_box.configure(text="VS Code" if IS_WIN else self.t("VS Code (ссылка на установку)","VS Code (installer link)"))
+        self.mandatory.configure(text=self.t("Автоматически: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. Docker не нужен.","Automatic: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. No Docker required."))
+        self.thonny_box.configure(text=self.t("Thonny — изучение Python","Thonny — learn Python"))
+        self.vscode_box.configure(text="VS Code")
         self.email_label.configure(text=self.t("Email родителя","Parent email"))
         self.password_label.configure(text=self.t("Пароль (12+ символов)","Password (12+ characters)"))
         self.space.configure(text=self.t(f"Свободно: {disk_gib()} ГиБ / рекомендуется: {self.need()} ГиБ",f"Free: {disk_gib()} GiB / recommended: {self.need()} GiB"))
-        self.notice.configure(text=self.t("Все обязательные компоненты установятся автоматически. BIOS, WSL и Docker не нужны. При установке подтвердите запрос Windows на права администратора.","All required components install automatically. No BIOS changes, WSL or Docker. Approve Windows administrator access when prompted.") if IS_WIN else self.t("Установите и запустите Docker заранее. 16 ГБ RAM рекомендуется; 8 ГБ — экспериментально. Docker-доступ только у родителя.","Install and start Docker first. 16 GB RAM recommended; 8 GB experimental. Docker access is for parents only."))
-        self.docker_btn.configure(text=self.t("Скачать Docker","Get Docker"))
+        self.notice.configure(text=self.t("Все обязательные компоненты установятся автоматически. BIOS, WSL и Docker не нужны. При установке подтвердите запрос Windows на права администратора.","All required components install automatically. No BIOS changes, WSL or Docker. Approve Windows administrator access when prompted."))
         self.open_btn.configure(text=self.t("Открыть чат","Open chat"))
         self.install_btn.configure(text=self.t("Установить / обновить","Install / update"))
 
@@ -134,7 +126,7 @@ class Wizard:
 
     def open_chat(self):
         if healthy():webbrowser.open(URL)
-        else:messagebox.showwarning("StudyTutor",self.t("Службы недоступны. Запустите установку или восстановление.","Services unavailable. Run installation or repair.") if IS_WIN else self.t("Службы недоступны. Родителю нужно запустить Docker и установщик.","Services unavailable. Parent must start Docker and the installer."))
+        else:messagebox.showwarning("StudyTutor",self.t("Службы недоступны. Запустите установку или восстановление.","Services unavailable. Run installation or repair."))
 
     def append(self,line):
         self.log.configure(state="normal");self.log.insert("end",line+"\n");self.log.see("end");self.log.configure(state="disabled")
@@ -165,8 +157,6 @@ class Wizard:
             if windows_native.elevate():self.root.destroy()
             else:messagebox.showwarning("StudyTutor",self.t("Нужно разрешить установку в окне Windows.","Approve installation in the Windows prompt."))
             return
-        if not IS_WIN and not shutil.which("docker"):
-            messagebox.showerror("StudyTutor",self.t("Docker не найден. Установите Docker Desktop / Engine, запустите и повторите.","Docker not found. Install and start Docker Desktop / Engine, then retry."));return
         if disk_gib()<self.need():
             messagebox.showerror("StudyTutor",self.t("Недостаточно места.","Not enough free disk space."));return
         if self.profile.get()=="4B" and (self.memory is None or self.memory<16):
@@ -181,65 +171,18 @@ class Wizard:
 
     def worker(self,lang,profile,email,password,extras):
         def log(s):self.events.put(("log",s.replace(password,"[redacted]") if password else s))
-        if IS_WIN:
-            ok=False
-            try:
-                windows_native.install(BASE,profile,lang,email,password,extras,log,lambda n,s:self.events.put(("stage",(n,s))),lambda name,n,total:self.events.put(("download",(name,n,total))))
-                ok=True
-            except Exception as exc:log(("Error: " if lang=="en" else "Ошибка: ")+str(exc))
-            finally:self.events.put(("done",ok))
-            return
-        def tr(ru,en):return en if lang=="en" else ru
-        env=os.environ.copy()
-        env.update(TUTOR_PROFILE=profile,TUTOR_LANG=lang,TUTOR_LOCALE="en-US" if lang=="en" else "ru-RU",WEBUI_ADMIN_EMAIL=email,WEBUI_ADMIN_PASSWORD=password,DOCKER_CLI_HINTS="false")
-        def command(args):
-            log("$ "+" ".join(args))
-            proc=subprocess.Popen(args,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
-            for line in proc.stdout:
-                log(line.rstrip().replace(password,"[redacted]") if password else line.rstrip())
-            if proc.wait()!=0:raise RuntimeError("Command failed: "+args[0])
         ok=False
         try:
-            command(["docker","info","--format","{{.ServerVersion}}"])
-            command(["docker","compose","version"])
-            command(compose_args("build","gateway"))
-            command(compose_args("pull","webui"))
-            # Stop both containers before switching the selected model symlink.
-            command(compose_args("stop"))
-            command(compose_args("run","--rm","--no-deps","gateway","download"))
-            command(compose_args("up","-d","--wait","--wait-timeout","600"))
-            import time
-            for _ in range(120):
-                if healthy():break
-                time.sleep(2)
-            else:raise RuntimeError("Open WebUI did not respond")
-            # Verify bootstrap credentials and clear them from Docker container configuration.
-            import json
-            payload=json.dumps({"email":email,"password":password}).encode("utf-8")
-            req=urllib.request.Request(URL+"api/v1/auths/signin",data=payload,headers={"Content-Type":"application/json"})
-            try:
-                with urllib.request.urlopen(req,timeout=20) as response:
-                    account=json.load(response)
-                if account.get("role")!="admin":raise RuntimeError("Parent account is not an administrator")
-            finally:
-                env["WEBUI_ADMIN_EMAIL"]="";env["WEBUI_ADMIN_PASSWORD"]=""
-                command(compose_args("up","-d","--no-deps","--force-recreate","webui"))
-            for _ in range(120):
-                if healthy():break
-                time.sleep(2)
-            else:raise RuntimeError("Open WebUI did not restart")
-            log(tr("Службы запущены. Проверьте вход родителя и настройки доступа.","Services ready. Verify parent login and access settings."))
-            for selected,name,link in [(extras[0],"Thonny","https://thonny.org/"),(extras[1],"VS Code","https://code.visualstudio.com/")]:
-                if selected:
-                    # IDE install is deliberately not elevated from this GUI; link to official installer.
-                    log(tr("Дополнительная IDE, установите отдельно: ","Optional IDE, install separately: ")+name+" "+link)
+            windows_native.install(BASE,profile,lang,email,password,extras,log,lambda n,s:self.events.put(("stage",(n,s))),lambda name,n,total:self.events.put(("download",(name,n,total))))
             ok=True
-        except Exception as exc:log(tr("Ошибка: ","Error: ")+str(exc).replace(password,"[redacted]"))
+        except Exception as exc:log(("Error: " if lang=="en" else "Ошибка: ")+str(exc))
         finally:self.events.put(("done",ok))
 
 if __name__=="__main__":
+    if not IS_WIN:
+        raise SystemExit("This installer supports Windows x64 only. Use the native macOS app on Apple Silicon.")
     if "--self-test" in sys.argv:
-        resources=(BASE/"tutor.py",BASE/"gateway.py",BASE/"webui_start.py",BASE/"windows_service.py") if IS_WIN else (COMPOSE, BASE/"portable"/"Dockerfile", BASE/"portable"/"download_models.py", BASE/"tutor.py", BASE/"gateway.py", BASE/".dockerignore")
+        resources=(BASE/"tutor.py",BASE/"gateway.py",BASE/"webui_start.py",BASE/"windows_service.py")
         for path in resources:
             if not path.is_file(): raise SystemExit("Missing resource: "+str(path))
         sys.exit(0)
