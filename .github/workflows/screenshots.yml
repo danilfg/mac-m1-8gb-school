@@ -1,0 +1,78 @@
+name: UI screenshots
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - tutor.py
+      - scripts/screenshots.py
+      - .github/workflows/screenshots.yml
+permissions:
+  contents: write
+concurrency:
+  group: studytutor-screenshots
+  cancel-in-progress: true
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/screenshots.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studytutor-screenshots
+          path: docs/screenshots/*.png
+      - name: Insert screenshots in README
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("README.md")
+          text = p.read_text()
+          start = "<!-- screenshots:start -->"
+          end = "<!-- screenshots:end -->"
+          block = """<!-- screenshots:start -->
+          ## Скриншоты интерфейса
+
+          Снимки реального веб-интерфейса в Chromium. Ответы, OCR и PDF в этом сценарии имитируются тестовыми данными; локальные нейросети на Mac не запускались.
+
+          ### 1. Главный экран
+
+          ![Главный экран](docs/screenshots/01-home.png)
+
+          ### 2. Помощь с домашним заданием
+
+          ![Школьный режим](docs/screenshots/02-school.png)
+
+          ### 3. Программирование и редактор кода
+
+          ![Программирование](docs/screenshots/03-programming.png)
+
+          ### 4. Учебники, фото и история
+
+          ![Библиотека и распознанное задание](docs/screenshots/04-textbooks-photo.png)
+
+          ### 5. Ответ по учебнику
+
+          ![Ответ по учебнику](docs/screenshots/05-textbook-answer.png)
+
+          <!-- screenshots:end -->"""
+          if start in text and end in text:
+              text = text[:text.index(start)] + block + text[text.index(end)+len(end):]
+          else:
+              text = text.replace("## Что умеет", block + "\n\n## Что умеет", 1)
+          p.write_text(text)
+          PY
+      - name: Commit screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots README.md
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "docs: refresh actual UI screenshots"
+          git push origin HEAD:main
