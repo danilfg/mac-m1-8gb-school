@@ -31,7 +31,7 @@ def run_cmd(args,env=None):
     return subprocess.run(args,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",timeout=15,check=False)
 
 def disk_gib():
-    return shutil.disk_usage(Path.home()).free//(1024**3)
+    return shutil.disk_usage(windows_native.ROOT.parent if IS_WIN else Path.home()).free//(1024**3)
 
 def ram_gib():
     try:
@@ -117,8 +117,8 @@ class Wizard:
         low=self.profile.get()=="4B" and (self.memory is None or self.memory<16)
         self.warning.configure(text=self.t("Для Qwen3.5 4B рекомендуется 16 ГБ RAM. На 8 ГБ возможны зависания, медленные ответы и подкачка. Лучше выбрать 2B.","Qwen3.5 4B recommends 16 GB RAM. With 8 GB it may be slow or freeze. Choose 2B for better stability.") if low else "")
         self.mandatory.configure(text=self.t("Автоматически: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. Docker не нужен.","Automatic: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. No Docker required.") if IS_WIN else self.t("Обязательно: Docker, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF.","Required: Docker, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF."))
-        self.thonny_box.configure(text=self.t("Thonny (ссылка на установку)","Thonny (installer link)"))
-        self.vscode_box.configure(text=self.t("VS Code (ссылка на установку)","VS Code (installer link)"))
+        self.thonny_box.configure(text=self.t("Thonny — изучение Python","Thonny — learn Python") if IS_WIN else self.t("Thonny (ссылка на установку)","Thonny (installer link)"))
+        self.vscode_box.configure(text="VS Code" if IS_WIN else self.t("VS Code (ссылка на установку)","VS Code (installer link)"))
         self.email_label.configure(text=self.t("Email родителя","Parent email"))
         self.password_label.configure(text=self.t("Пароль (12+ символов)","Password (12+ characters)"))
         self.space.configure(text=self.t(f"Свободно: {disk_gib()} ГиБ / рекомендуется: {self.need()} ГиБ",f"Free: {disk_gib()} GiB / recommended: {self.need()} GiB"))
@@ -239,7 +239,7 @@ class Wizard:
 
 if __name__=="__main__":
     if "--native-smoke" in sys.argv and IS_WIN:
-        windows_native.install(BASE,"2B","en","","",(False,False),print,lambda n,s:print(n,s),lambda *a:print(*a),smoke=True,root=Path(os.environ["RUNNER_TEMP"])/"StudyTutorNativeSmoke")
+        windows_native.install(BASE,"2B","en","parent@example.invalid","SmokeTest-Local-2026!",(False,False),print,lambda n,s:print(n,s),lambda *a:print(*a),smoke=True,root=windows_native.ROOT.with_name("StudyTutorNativeSmoke"))
         sys.exit(0)
     if "--self-test" in sys.argv:
         resources=(BASE/"tutor.py",BASE/"gateway.py",BASE/"webui_start.py",BASE/"windows_service.py") if IS_WIN else (COMPOSE, BASE/"portable"/"Dockerfile", BASE/"portable"/"download_models.py", BASE/"tutor.py", BASE/"gateway.py", BASE/".dockerignore")
