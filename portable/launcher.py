@@ -30,6 +30,22 @@ def run_cmd(args,env=None):
 def disk_gib():
     return shutil.disk_usage(Path.home()).free//(1024**3)
 
+def ram_gib():
+    try:
+        if IS_WIN:
+            import ctypes
+            class Status(ctypes.Structure):
+                _fields_=[("length",ctypes.c_ulong),("load",ctypes.c_ulong)]+[(k,ctypes.c_ulonglong) for k in ("total","available","page_total","page_available","virtual_total","virtual_available","extended")]
+            status=Status();status.length=ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return round(status.total/1073741824)
+        elif IS_MAC:
+            return round(int(subprocess.check_output(["/usr/sbin/sysctl","-n","hw.memsize"],text=True))/1073741824)
+        else:
+            return round(os.sysconf("SC_PHYS_PAGES")*os.sysconf("SC_PAGE_SIZE")/1073741824)
+    except Exception:pass
+    return None
+
 def compose_args(*args):
     return ["docker","compose","-f",str(COMPOSE),*args]
 
@@ -37,7 +53,8 @@ class Wizard:
     def __init__(self,root):
         self.root=root
         self.lang=tk.StringVar(value="Русский")
-        self.profile=tk.StringVar(value="2B")
+        self.memory=ram_gib()
+        self.profile=tk.StringVar(value="4B" if self.memory and self.memory>=16 else "2B")
         self.thonny=tk.BooleanVar(value=True)
         self.vscode=tk.BooleanVar(value=False)
         self.email=tk.StringVar()
@@ -84,14 +101,15 @@ class Wizard:
     def need(self): return (30 if self.profile.get()=="2B" else 32)+(1 if self.vscode.get() else 0)
     def refresh(self):
         self.heading.configure(text=self.t("Установка ИИ-репетитора","Install StudyTutor"))
-        self.subtitle.configure(text=self.t("Open WebUI • локальная учёба и программирование • "+platform.system()+" "+platform.machine(),"Open WebUI • local learning and coding • "+platform.system()+" "+platform.machine()))
+        hardware=platform.system()+" "+platform.machine()+" • "+str(self.memory or "?")+" GiB RAM • CPU"
+        self.subtitle.configure(text=self.t("Open WebUI • локальная учёба и программирование • "+hardware,"Open WebUI • local learning and coding • "+hardware))
         self.language_label.configure(text=self.t("Язык","Language"))
         self.model_label.configure(text=self.t("Модель","Model"))
         self.models[0].configure(text=self.t("2B (~1,3 ГБ)","2B (~1.3 GB)"))
         self.models[1].configure(text=self.t("4B (~2,8 ГБ)","4B (~2.8 GB)"))
         self.mandatory.configure(text=self.t("Обязательно: Docker, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF.","Required: Docker, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF."))
-        self.thonny_box.configure(text="Thonny / Python")
-        self.vscode_box.configure(text="Visual Studio Code")
+        self.thonny_box.configure(text=self.t("Thonny (ссылка на установку)","Thonny (installer link)"))
+        self.vscode_box.configure(text=self.t("VS Code (ссылка на установку)","VS Code (installer link)"))
         self.email_label.configure(text=self.t("Email родителя","Parent email"))
         self.password_label.configure(text=self.t("Пароль (12+ символов)","Password (12+ characters)"))
         self.space.configure(text=self.t(f"Свободно: {disk_gib()} ГиБ / рекомендуется: {self.need()} ГиБ",f"Free: {disk_gib()} GiB / recommended: {self.need()} GiB"))
@@ -146,7 +164,7 @@ class Wizard:
             log("$ "+" ".join(args))
             proc=subprocess.Popen(args,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
             for line in proc.stdout:
-                log(line.rstrip().replace(password,"[redacted]"))
+                log(line.rstrip().replace(password,"[redacted]") if password else line.rstrip())
             if proc.wait()!=0:raise RuntimeError("Command failed: "+args[0])
         ok=False
         try:
@@ -163,6 +181,21 @@ class Wizard:
                 if healthy():break
                 time.sleep(2)
             else:raise RuntimeError("Open WebUI did not respond")
+            # Verify bootstrap credentials and clear them from Docker container configuration.
+            import json
+            payload=json.dumps({"email":email,"password":password}).encode("utf-8")
+            req=urllib.request.Request(URL+"api/v1/auths/signin",data=payload,headers={"Content-Type":"application/json"})
+            try:
+                with urllib.request.urlopen(req,timeout=20) as response:
+                    account=json.load(response)
+                if account.get("role")!="admin":raise RuntimeError("Parent account is not an administrator")
+            finally:
+                env["WEBUI_ADMIN_EMAIL"]="";env["WEBUI_ADMIN_PASSWORD"]=""
+                command(compose_args("up","-d","--no-deps","--force-recreate","webui"))
+            for _ in range(120):
+                if healthy():break
+                time.sleep(2)
+            else:raise RuntimeError("Open WebUI did not restart")
             log(tr("Службы запущены. Проверьте вход родителя и настройки доступа.","Services ready. Verify parent login and access settings."))
             for selected,name,link in [(extras[0],"Thonny","https://thonny.org/"),(extras[1],"VS Code","https://code.visualstudio.com/")]:
                 if selected:
