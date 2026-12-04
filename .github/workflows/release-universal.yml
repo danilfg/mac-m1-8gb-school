@@ -96,11 +96,11 @@ jobs:
       - name: Capture actual native installer and progress window
         run: |
           dist/StudyTutor.app/Contents/MacOS/StudyTutor --screenshots "$PWD/docs/screenshots-v06"
-          test -s docs/screenshots-v051/03-installer-progress.png
+          test -s docs/screenshots-v06/03-installer-progress.png
       - uses: actions/upload-artifact@v4
         with:
           name: native-screenshots
-          path: docs/screenshots-v051/*.png
+          path: docs/screenshots-v06/*.png
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -130,7 +130,7 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - name: Install native dependencies and test service startup and local login
-        run: python portable/launcher.py --native-smoke
+        run: python scripts/windows_smoke.py
       - name: Collect diagnostic logs on failure
         if: failure()
         shell: pwsh
@@ -160,7 +160,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: native-screenshots
-          path: docs/screenshots-v051
+          path: docs/screenshots-v06
       - name: Publish preview release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -175,7 +175,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots-v05/*.png docs/screenshots-v051/*.png
+          git add docs/screenshots-v05/*.png docs/screenshots-v06/*.png
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "docs: capture bilingual portable installer"
           git pull --rebase origin main
