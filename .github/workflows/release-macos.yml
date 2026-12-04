@@ -1,14 +1,6 @@
 name: macOS release
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - macos/**
-      - Install*.command
-      - gateway.py
-      - webui_start.py
-      - .github/workflows/release-macos.yml
 permissions:
   contents: write
 concurrency:
