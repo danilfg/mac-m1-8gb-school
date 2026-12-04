@@ -1,5 +1,5 @@
 """Start original Open WebUI with conservative local-only defaults."""
-import os, json, subprocess
+import os, json, subprocess, secrets
 from pathlib import Path
 base=Path(__file__).resolve().parent
 data=base/"webui-data"
@@ -25,6 +25,22 @@ settings={
 bootstrap=data/"bootstrap.json"
 if bootstrap.exists():
  settings.update(json.loads(bootstrap.read_text()))
+# All mutable state belongs to the protected service data directory.
+# Never write secrets into the read-only installation or package directory.
+os.chdir(data)
+keyfile=data/".webui_secret_key"
+if not keyfile.exists():
+    try:
+        fd=os.open(keyfile,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"w",encoding="ascii") as key:
+            key.write(secrets.token_urlsafe(48))
+    except FileExistsError:
+        pass
+secret=keyfile.read_text(encoding="ascii").strip()
+if not secret:
+    raise RuntimeError("Empty WebUI secret key in protected data directory")
+settings["WEBUI_SECRET_KEY"]=secret
+settings["WEBUI_SECRET_KEY_FILE"]=str(keyfile)
 os.environ.update(settings)
 exe=base/("webui-venv/Scripts/open-webui.exe" if os.name=="nt" else "webui-venv/bin/open-webui")
 args=[str(exe),"serve","--host","127.0.0.1","--port","8080"]
