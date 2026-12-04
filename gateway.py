@@ -103,4 +103,4 @@ class Handler(BaseHTTPRequestHandler):
         except Exception: self.send(503,{"error":{"message":"Модель или модератор недоступны. Обратись к родителю.","type":"service_unavailable"}})
         finally: LOCK.release()
 
-if __name__=="__main__": ThreadingHTTPServer((os.getenv("TUTOR_BIND","127.0.0.1"),8765),Handler).serve_forever()
+if __name__=="__main__": ThreadingHTTPServer(("127.0.0.1",8765),Handler).serve_forever()
