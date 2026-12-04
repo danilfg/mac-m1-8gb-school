@@ -17,7 +17,10 @@ fi
 [[ "$LANGUAGE" == en || "$LANGUAGE" == ru ]] || exit 1
 export TUTOR_LANG="$LANGUAGE"
 tr_msg(){ if [[ "$LANGUAGE" == en ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
-echo 'StudyTutor 0.4 — Open WebUI Edition'
+echo 'StudyTutor 0.5.1 — Open WebUI Edition'
+progress() {
+ if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then printf '%s\t%s\n' "$1" "$2" > "$TUTOR_PROGRESS_DIR/stage.tmp"; mv -f "$TUTOR_PROGRESS_DIR/stage.tmp" "$TUTOR_PROGRESS_DIR/stage"; fi
+}
 tr_msg 'Свободно на диске (GiB):' 'Available disk space (GiB):'
 /bin/df -g / | /usr/bin/tail -1
 PROFILE="${TUTOR_PROFILE:-}"
@@ -48,9 +51,11 @@ if [[ "${TUTOR_CONFIRMED:-0}" != 1 ]]; then
  /usr/bin/osascript -e "display dialog \"Qwen $PROFILE; $FREE GiB free / $NEED GiB recommended. Open WebUI + local models + $CASKS\" buttons {\"Cancel\", \"Install\"} default button \"Install\" cancel button \"Cancel\"" >/dev/null || exit 0
 fi
 tr_msg '[1/5] Шлюз, модели и IDE' '[1/5] Gateway, models and IDEs'
+progress 1 "$(tr_msg 'Шлюз, модели и IDE' 'Gateway, models and IDEs')"
 TUTOR_EDITION=openwebui TUTOR_PROFILE="$PROFILE" TUTOR_APPS="$CASKS" /bin/bash Install-Backend.command
 BREW=/opt/homebrew/bin/brew
 tr_msg '[2/5] Python 3.12 и зависимости Open WebUI' '[2/5] Python 3.12 and Open WebUI dependencies'
+progress 2 "$(tr_msg 'Python и зависимости Open WebUI' 'Python and Open WebUI dependencies')"
 "$BREW" install python@3.12 uv
 PY=/opt/homebrew/opt/python@3.12/bin/python3.12
 UV=/opt/homebrew/bin/uv
@@ -66,6 +71,7 @@ fi
 sudo /usr/sbin/chown -R root:wheel "$VENV"
 sudo /bin/chmod -R go-w "$VENV"
 tr_msg '[3/5] Локальная учётная запись и настройки' '[3/5] Local service account and configuration'
+progress 3 "$(tr_msg 'Локальная учётная запись родителя' 'Local parent account')"
 if ! /usr/bin/id "$WEBUSER" >/dev/null 2>&1; then
  USED=$(/usr/bin/dscl . -list /Users UniqueID | /usr/bin/awk '{print $NF}')
  UID_NEW=''
@@ -86,14 +92,29 @@ trap 'rm -rf "$TMP"' EXIT
 # Bootstrap admin credentials are stored outside Git, in a protected file.
 # Parent can remove the file after successful first login.
 if ! sudo test -f "$DATA/webui.db" && ! sudo test -f "$DATA/bootstrap.json"; then
- read -r -p "$(tr_msg 'Email родителя для локального входа: ' 'Parent email for local login: ')" ADMIN_EMAIL
- read -r -s -p "$(tr_msg 'Пароль родителя (минимум 12 символов): ' 'Parent password (at least 12 characters): ')" ADMIN_PASSWORD; echo
- [[ "$ADMIN_EMAIL" == *@* && ${#ADMIN_PASSWORD} -ge 12 ]] || { echo 'Проверьте email и пароль'; exit 1; }
+ while true; do
+  if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then
+   progress 3 "$(tr_msg 'Введите email и пароль в открывшихся окнах' 'Enter email and password in the dialogs')"
+   ADMIN_EMAIL=$(/usr/bin/osascript -e 'on run argv' -e 'text returned of (display dialog (item 1 of argv) default answer "" with title "StudyTutor" buttons {"Cancel", "OK"} default button "OK")' -e 'end run' "$(tr_msg 'Email родителя для локального входа (не Apple ID)' 'Parent email for local login (not Apple ID)')") || exit 130
+   ADMIN_PASSWORD=$(/usr/bin/osascript -e 'on run argv' -e 'text returned of (display dialog (item 1 of argv) default answer "" with hidden answer with title "StudyTutor" buttons {"Cancel", "OK"} default button "OK")' -e 'end run' "$(tr_msg 'Создайте пароль (минимум 12 символов)' 'Create a password (at least 12 characters)')") || exit 130
+  else
+   read -r -p "$(tr_msg 'Email родителя для локального входа: ' 'Parent email for local login: ')" ADMIN_EMAIL || exit 130
+   read -r -s -p "$(tr_msg 'Пароль родителя (минимум 12 символов): ' 'Parent password (at least 12 characters): ')" ADMIN_PASSWORD || exit 130
+   echo
+  fi
+  if [[ "$ADMIN_EMAIL" == *@* && ${#ADMIN_PASSWORD} -ge 12 ]]; then break; fi
+  unset ADMIN_PASSWORD
+  tr_msg 'Некорректный email или пароль короче 12 символов. Повторите ввод.' 'Invalid email or password shorter than 12 characters. Try again.'
+  if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then
+   /usr/bin/osascript -e 'on run argv' -e 'display alert (item 1 of argv) buttons {"OK"} default button "OK"' -e 'end run' "$(tr_msg 'Проверьте email и пароль (минимум 12 символов).' 'Check email and password (at least 12 characters).')" >/dev/null
+  fi
+ done
  (umask 077; printf '%s\0%s' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | "$PY" -c 'import json,sys; e,p=sys.stdin.read().split("\0",1); print(json.dumps({"WEBUI_ADMIN_EMAIL":e,"WEBUI_ADMIN_PASSWORD":p}))' > "$TMP/bootstrap.json")
  unset ADMIN_PASSWORD
  sudo /usr/bin/install -o "$WEBUSER" -g staff -m 600 "$TMP/bootstrap.json" "$DATA/bootstrap.json"
 fi
 tr_msg '[4/5] Загрузка модели поиска по документам' '[4/5] Downloading document embedding model'
+progress 4 "$(tr_msg 'Загрузка модели поиска по документам' 'Downloading document embedding model')"
 # Download only at installation time, as the WebUI service user.
 sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu")'
 sudo /usr/bin/install -o root -g wheel -m 644 webui_start.py "$BASE/webui_start.py"
@@ -116,11 +137,14 @@ sudo /usr/bin/install -o root -g wheel -m 644 "$TMP/webui.plist" "$PLIST"
 sudo launchctl enable "system/$LABEL"
 sudo launchctl bootstrap system "$PLIST"
 tr_msg '[5/5] Проверка служб' '[5/5] Checking services'
+progress 5 "$(tr_msg 'Запуск и проверка служб' 'Starting and checking services')"
 for i in {1..120}; do
  if /usr/bin/curl -fsS --max-time 2 http://127.0.0.1:8080/health >/dev/null; then
   tr_msg 'Open WebUI отвечает. Размер каталога:' 'Open WebUI is ready. Installation directory size:'
   sudo /usr/bin/du -sh "$BASE"
   tr_msg 'Войдите как родитель и проверьте разрешения по README.' 'Sign in as parent and verify permissions using README.'
+  progress 6 "$(tr_msg 'Установка завершена' 'Installation complete')"
+  sudo /usr/bin/touch "$BASE/installed"
   /usr/bin/open -a Safari http://127.0.0.1:8080/
   exit 0
  fi
