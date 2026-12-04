@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ИИ-репетитор</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px -apple-system,BlinkMacSystemFont,sans-serif;background:#f3f5fa;color:#17233a}header{background:#152745;color:white;padding:20px 28px}header h1{margin:0 0 6px;font-size:23px}header small{color:#d6e0f6}main{max-width:1200px;margin:auto;padding:20px;display:grid;grid-template-columns:260px 1fr;gap:16px}section,aside{background:white;border:1px solid #dce3ee;border-radius:14px;padding:18px}h2{font-size:18px;margin:0 0 12px}h3{font-size:15px;margin:18px 0 8px}button,input,textarea,select{font:inherit}button{border:1px solid #b9c9df;background:#edf3ff;color:#183866;border-radius:8px;padding:9px 13px;cursor:pointer}button.primary{background:#2059c3;color:white;border:0}button:disabled{opacity:.5;cursor:wait}textarea,input:not([type=file]),select{width:100%;border:1px solid #b9c9df;border-radius:8px;padding:10px;background:white;color:#17233a}textarea{resize:vertical;min-height:110px}label{display:block;font-weight:600;margin:12px 0 5px}small,.muted{color:#51617b;font-size:13px}.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.chat{padding:10px 0;max-height:54vh;overflow:auto;min-height:100px}.message{border-radius:10px;padding:12px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}.user{background:#e8efff;margin-left:10%}.assistant{background:#f2f5f8;margin-right:5%}.source{font-size:13px;white-space:normal;overflow-wrap:anywhere;color:#40536a}.editor{font:14px SFMono-Regular,Menlo,monospace;min-height:180px;background:#17233a;color:#e8f0ff;tab-size:4}.list button{display:block;width:100%;text-align:left;margin:6px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#status{min-height:20px;margin-top:8px}.danger{color:#a12929}#codePane[hidden]{display:none}@media(max-width:750px){main{grid-template-columns:1fr;padding:10px}aside{order:2}}
+</style></head>
+<body><header><h1>ИИ-репетитор</h1><small>Школа • программирование • учебники • локальная модель</small></header>
+<main><aside><h2>Диалоги</h2><button id="new">+ Новый диалог</button><div id="chats" class="list"></div><button id="delChat">Удалить текущий</button><h3>Мои учебники</h3><input type="file" id="pdf" accept="application/pdf,.pdf"><div id="books" class="list"></div><button id="delBook">Удалить выбранный PDF</button><p class="muted">Текст учебников и история хранятся в этом профиле браузера. До 5 PDF по 10 МБ; первые 200 страниц каждого.</p></aside>
+<section><h2>Что изучаем?</h2><div class="row"><button id="school">Школа</button><button id="program">Программирование</button></div><div id="chat" class="chat"></div>
+<label for="task">Действие</label><select id="task"><option>Объясни</option><option>Подскажи</option><option>Проверь решение</option><option>Пример кода</option><option>Разбери ошибку</option><option>Дай упражнение</option></select>
+<label for="question">Вопрос или задача</label><textarea id="question" maxlength="3000" placeholder="Напиши вопрос или вставь условие задания"></textarea>
+<label for="photo">Фото задания (JPEG/PNG, до 10 МБ)</label><input id="photo" type="file" accept="image/jpeg,image/png"><small>OCR: проверь распознанный текст, особенно формулы и почерк.</small>
+<div id="codePane" hidden><label for="editor">Редактор кода (без автоматического исполнения)</label><textarea id="editor" class="editor" spellcheck="false" placeholder="print('Привет!')"></textarea><div class="row"><select id="lang" aria-label="Язык кода" style="width:auto"><option value="py">Python</option><option value="html">HTML</option><option value="css">CSS</option><option value="js">JavaScript</option></select><button id="addCode">Добавить код к вопросу</button><button id="saveCode">Скачать файл</button></div></div>
+<label for="query">Учебный интернет-поиск (необязательно)</label><input id="query" maxlength="150" placeholder="Короткая тема, без личных данных"><small>Только это поле отправляется поисковику. Источники проверяются по списку доменов.</small>
+<label for="book">Учебник для ответа</label><select id="book"></select>
+<div class="row"><button id="ask" class="primary">Спросить</button><button id="stop" disabled>Отмена ожидания</button></div><div id="status" role="status" aria-live="polite"></div></section></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+function load(key,fallback){try{return JSON.parse(localStorage.getItem(key))||fallback}catch{return fallback}}
+let chats=load('st.chats',[]), books=load('st.books',[]), active=null, mode='school', busy=false, controller=null;
+function status(s){$('status').textContent=s}
+function persist(){try{localStorage.setItem('st.chats',JSON.stringify(chats));localStorage.setItem('st.books',JSON.stringify(books));return true}catch{status('Хранилище браузера переполнено. Удали лишние учебники или диалоги.');return false}}
+function current(){return chats.find(c=>c.id===active)}
+function fresh(){let c={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),title:'Новый диалог',messages:[]};chats.unshift(c);chats=chats.slice(0,30);active=c.id;persist();render()}
+function render(){
+ $('chats').replaceChildren();for(const c of chats){let b=document.createElement('button');b.textContent=(c.id===active?'● ':'')+c.title;b.disabled=busy;b.onclick=()=>{active=c.id;render()};$('chats').append(b)}
+ $('chat').replaceChildren();for(const m of (current()?.messages||[])){let div=document.createElement('div');div.className='message '+(m.role==='user'?'user':'assistant');div.textContent=m.text;$('chat').append(div);for(const s of (m.sources||[])){let p=document.createElement('div');p.className='source';p.textContent=s.title+' — '+s.url;$('chat').append(p)}}$('chat').scrollTop=$('chat').scrollHeight;
+ let prev=$('book').value;$('book').replaceChildren(new Option('Без учебника',''));$('books').replaceChildren();for(const b of books){$('book').add(new Option(b.name,b.id));let el=document.createElement('button');el.textContent=b.name;el.disabled=busy;el.onclick=()=>{$('book').value=b.id;status('Выбран учебник: '+b.name)};$('books').append(el)}if(books.some(b=>b.id===prev))$('book').value=prev;
+ $('school').className=mode==='school'?'primary':'';$('program').className=mode==='code'?'primary':'';$('codePane').hidden=mode!=='code';
+}
+function lock(flag){busy=flag;for(const id of ['new','delChat','delBook','pdf','photo','ask','school','program','task','question','query','book','editor','addCode','saveCode','lang'])$(id).disabled=flag;$('stop').disabled=!flag;render()}
+async function post(path,data,signal){let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});let j=await r.json();if(!r.ok)throw Error(j.error||'Ошибка сервиса');return j}
+function passage(q){let b=books.find(b=>b.id===$('book').value);if(!b)return '';let words=[...new Set(q.toLowerCase().match(/[\p{L}\d]{3,}/gu)||[])].slice(0,30);let chunks=b.text.match(/[\s\S]{1,850}/g)||[];let scored=chunks.map((t,i)=>({t,i,s:words.filter(w=>t.toLowerCase().includes(w)).length})).sort((a,b)=>b.s-a.s);return scored.filter(x=>x.s>0).slice(0,2).map(x=>x.t).join('\n').slice(0,1500)}
+$('new').onclick=fresh;$('delChat').onclick=()=>{if(confirm('Удалить этот диалог?')){chats=chats.filter(c=>c.id!==active);if(chats.length){active=chats[0].id;persist();render()}else fresh()}};
+$('delBook').onclick=()=>{let id=$('book').value;if(id&&confirm('Удалить учебник?')){books=books.filter(b=>b.id!==id);persist();render()}};
+$('school').onclick=()=>{mode='school';render()};$('program').onclick=()=>{mode='code';render()};
+$('editor').addEventListener('keydown',e=>{if(e.key==='Tab'){e.preventDefault();e.target.setRangeText('    ',e.target.selectionStart,e.target.selectionEnd,'end')}});
+$('addCode').onclick=()=>{let q=$('question');q.value=(q.value+'\nКод:\n'+$('editor').value).trim().slice(0,3000)};
+$('saveCode').onclick=()=>{let a=document.createElement('a');let u=URL.createObjectURL(new Blob([$('editor').value],{type:'text/plain'}));a.href=u;a.download='lesson.'+$('lang').value;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+async function upload(file,kind){if(!file||busy)return;if(file.size>10000000){status('Файл больше 10 МБ.');return}if(kind==='pdf'&&books.length>=5){status('Максимум 5 учебников.');return}lock(true);controller=new AbortController();status('Распознаю текст локально…');try{
+ let data=await new Promise((ok,no)=>{let r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(file)});
+ let result=await post('/extract',{kind,data},controller.signal);
+ if(kind==='photo'){$('question').value=result.text.slice(0,3000);status('Проверь текст задания перед отправкой.')}
+ else{books.push({id:Date.now().toString(36),name:file.name,text:result.text});if(!persist()){books.pop();persist();throw Error('Недостаточно места в браузере')}render();$('book').value=books[books.length-1].id;status('Учебник добавлен.')}
+ }catch(e){status(e.name==='AbortError'?'Ожидание отменено.':e.message)}finally{controller=null;lock(false);$('pdf').value='';$('photo').value=''}}
+$('pdf').onchange=e=>upload(e.target.files[0],'pdf');$('photo').onchange=e=>upload(e.target.files[0],'photo');
+$('stop').onclick=()=>{controller?.abort();status('Отменено ожидание; сервер может закончить текущую обработку.')};
+$('ask').onclick=async()=>{let q=$('question').value.trim();if(!q||busy)return;let c=current();let h=c.messages.slice(-4).map(m=>m.role+': '+m.text).join('\n').slice(-1000);let body={mode,question:q,task:$('task').value,query:$('query').value.trim(),history:h,document:passage(q)};c.messages.push({role:'user',text:q});if(c.title==='Новый диалог')c.title=q.slice(0,45);persist();lock(true);controller=new AbortController();status('Проверяю вопрос, готовлю ответ и проверяю результат. На M1 это может занять несколько минут…');try{
+ let r=await post('/ask',body,controller.signal);c.messages.push({role:'assistant',text:r.answer,sources:r.sources});c.messages=c.messages.slice(-60);$('question').value='';if(persist())status(r.note);
+ }catch(e){status(e.name==='AbortError'?'Ожидание отменено.':e.message)}finally{controller=null;lock(false)}};
+if(chats.length){active=chats[0].id;render()}else fresh();
+</script></body></html>
