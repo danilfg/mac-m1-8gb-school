@@ -9,6 +9,8 @@ LLAMA="https://github.com/ggml-org/llama.cpp/releases/download/b12142/llama-b121
 LLAMA_SHA="93662f543833e6b2965305d92e4aba44166bb9cc9b76d55fff0d731508765c91"
 UV="https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-pc-windows-msvc.zip"
 OCR="https://github.com/tesseract-ocr/tesseract/releases/download/5.5.3/tesseract-ocr-w64-setup-5.5.3.20260724.exe"
+OCR_SHA="bee9e3434bd94fd65387d9be28cd467a41f61b1275383b55b0f59a1331270ae4"
+UV_SHA="297b3881fe1adfb922becc2c1613202abb41dc83ea5ff43d472aa087ca1f8683"
 CREATE_NO_WINDOW=0x08000000
 
 def admin():
@@ -30,10 +32,10 @@ def healthy():
     except Exception:return False
 
 def run(args,log,env=None,allow=False):
-    proc=subprocess.Popen([str(x) for x in args],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",creationflags=CREATE_NO_WINDOW)
+    proc=subprocess.Popen(args if isinstance(args,str) else [str(x) for x in args],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",creationflags=CREATE_NO_WINDOW)
     for line in proc.stdout: log(line.rstrip())
     rc=proc.wait()
-    if rc and not allow:raise RuntimeError(f"{Path(str(args[0])).name}: exit {rc}")
+    if rc and not allow:raise RuntimeError(f"{Path(str(args[0])).name if not isinstance(args,str) else 'installer'}: exit {rc}")
     return rc
 
 def ps(script,log,allow=False):
@@ -92,7 +94,7 @@ def register(root,python,log):
     # Scheduled tasks run with restricted LocalService, not SYSTEM or an admin.
     for name,script in zip(TASKS,("gateway.py","webui_start.py")):
         argument='-u "'+str(root/"windows_service.py")+'" '+script
-        code="$ErrorActionPreference='Stop'; $a=New-ScheduledTaskAction -Execute "+quote(python)+" -Argument "+quote(argument)+" -WorkingDirectory "+quote(root)+"; $p=New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount -RunLevel Limited; $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; $t=New-ScheduledTaskTrigger -AtStartup; Register-ScheduledTask -TaskName "+quote(name)+" -Action $a -Principal $p -Settings $s -Trigger $t -Force | Out-Null; Start-ScheduledTask -TaskName "+quote(name)
+        code="$ErrorActionPreference='Stop'; $a=New-ScheduledTaskAction -Execute "+quote(python)+" -Argument "+quote(argument)+" -WorkingDirectory "+quote(root)+"; $account=([System.Security.Principal.SecurityIdentifier]'S-1-5-19').Translate([System.Security.Principal.NTAccount]).Value; $p=New-ScheduledTaskPrincipal -UserId $account -LogonType ServiceAccount -RunLevel Limited; $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; $t=New-ScheduledTaskTrigger -AtStartup; Register-ScheduledTask -TaskName "+quote(name)+" -Action $a -Principal $p -Settings $s -Trigger $t -Force | Out-Null; Start-ScheduledTask -TaskName "+quote(name)
         ps(code,log)
 
 def wait(url,seconds=300):
@@ -108,12 +110,12 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     root=Path(root);acl(root,log)
     private=root/"private";data=root/"webui-data";cache=root/"downloads"
     for folder in (private,data,cache):acl(folder,log,True)
-    if not smoke:stop(log)
+    stop(log)
     stage(1,"Python / llama.cpp / OCR")
     for name in ("tutor.py","gateway.py","webui_start.py","windows_service.py"):shutil.copy2(base/name,root/name)
     uvdir=root/"uv";uvexe=uvdir/"uv.exe"
     if not uvexe.exists():
-        archive=cache/"uv.zip";download(UV,archive,log,progress);unpack(archive,uvdir)
+        archive=cache/"uv.zip";download(UV,archive,log,progress,UV_SHA);unpack(archive,uvdir)
         if not uvexe.exists():shutil.copy2(next(uvdir.rglob("uv.exe")),uvexe)
     env=os.environ.copy();env.update(UV_PYTHON_INSTALL_DIR=str(root/"python"),UV_CACHE_DIR=str(cache/"uv-cache"),UV_LINK_MODE="copy",UV_NO_CONFIG="1")
     venv=root/"webui-venv";python=venv/"Scripts"/"python.exe"
@@ -130,26 +132,28 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     run([llama,"--version"],log)
     ocrdir=root/"ocr";ocr=ocrdir/"tesseract.exe"
     if not ocr.exists():
-        archive=cache/"tesseract.exe";download(OCR,archive,log,progress)
+        archive=cache/"tesseract.exe";download(OCR,archive,log,progress,OCR_SHA)
         # NSIS silent installation; /D must be the final argument.
-        run([archive,"/S","/D="+str(ocrdir)],log)
+        run(subprocess.list2cmdline([str(archive)])+" /S /D="+str(ocrdir),log)
     for language in ("rus","eng"):
         dest=ocrdir/"tessdata"/(language+".traineddata")
         download("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/"+language+".traineddata",dest,log,progress)
-    run([ocr,"--list-langs"],log)
+    ocr_env=env.copy();ocr_env["TESSDATA_PREFIX"]=str(ocrdir/"tessdata")
+    run([ocr,"--list-langs"],log,ocr_env)
+    langs=subprocess.check_output([str(ocr),"--list-langs"],env=ocr_env,text=True,creationflags=CREATE_NO_WINDOW)
+    if not {"rus","eng"}.issubset(set(langs.splitlines())):raise RuntimeError("Russian/English OCR data missing")
     run([python,"-c","import open_webui,torch; print('Open WebUI / torch OK')"],log)
-    if smoke:return
     stage(3,"Qwen / Qwen3Guard")
     model="qwen-"+profile+".gguf"
-    download("https://huggingface.co/unsloth/Qwen3.5-"+profile+"-GGUF/resolve/main/Qwen3.5-"+profile+"-Q4_K_M.gguf",private/model,log,progress,minimum=1000000000 if profile=="2B" else 2500000000)
-    download("https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf",private/"guard.gguf",log,progress,minimum=400000000)
+    if not smoke:download("https://huggingface.co/unsloth/Qwen3.5-"+profile+"-GGUF/resolve/main/Qwen3.5-"+profile+"-Q4_K_M.gguf",private/model,log,progress,minimum=1000000000 if profile=="2B" else 2500000000)
+    if not smoke:download("https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf",private/"guard.gguf",log,progress,minimum=400000000)
     (root/"model-name").write_text(model,encoding="utf-8")
     (root/"language").write_text(lang,encoding="utf-8")
     stage(4,"PDF / local account")
     env.update(HF_HOME=str(data/"hf"),HOME=str(data),HF_HUB_DISABLE_TELEMETRY="1")
     run([python,"-c",'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu")'],log,env)
     bootstrap=data/"bootstrap.json"
-    if not (data/"webui.db").exists():
+    if not (data/"webui.db").exists() or smoke:
         bootstrap.write_text(json.dumps({"WEBUI_ADMIN_EMAIL":email,"WEBUI_ADMIN_PASSWORD":password}),encoding="utf-8")
     stage(5,"Local services")
     register(root,python,log)
@@ -163,10 +167,25 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
             bootstrap.unlink()
             ps("Stop-ScheduledTask -TaskName 'StudyTutor-WebUI' -ErrorAction SilentlyContinue; Start-ScheduledTask -TaskName 'StudyTutor-WebUI'",log)
     wait(URL+"health")
+    if smoke:
+        registry=request("http://127.0.0.1:8765/v1/models")
+        if not any(item.get("id")=="studytutor" for item in registry.get("data",[])):raise RuntimeError("Gateway model missing")
+        stop(log)
+        for name in TASKS:ps("Unregister-ScheduledTask -TaskName "+quote(name)+" -Confirm:$false",log,allow=True)
+        log("Native Windows service and admin login smoke test passed (no LLM weights).")
+        return
     (root/"installed").touch()
     # Public shortcut opens only the moderated UI, no privileged launcher.
     desktop=Path(os.environ.get("PUBLIC",r"C:\Users\Public"))/"Desktop"
     if desktop.is_dir():(desktop/"StudyTutor.url").write_text("[InternetShortcut]\nURL="+URL+"\n",encoding="ascii")
-    for chosen,name,link in [(extras[0],"Thonny","https://thonny.org/"),(extras[1],"VS Code","https://code.visualstudio.com/")]:
-        if chosen:log(name+": "+link)
+    if getattr(sys,"frozen",False):
+        installed_app=root/"StudyTutor.exe"
+        if Path(sys.executable).resolve()!=installed_app.resolve():shutil.copy2(sys.executable,installed_app)
+    for chosen,name,package,link in [(extras[0],"Thonny","AivarAnnamaa.Thonny","https://thonny.org/"),(extras[1],"VS Code","Microsoft.VisualStudioCode","https://code.visualstudio.com/")]:
+        if not chosen:continue
+        winget=shutil.which("winget")
+        if winget and run([winget,"install","--id",package,"--exact","--source","winget","--scope","machine","--silent","--accept-package-agreements","--accept-source-agreements","--disable-interactivity"],log,allow=True)==0:
+            log(name+" installed");continue
+        log(name+": "+link)
+        import webbrowser;webbrowser.open(link)
     stage(6,"Ready")
