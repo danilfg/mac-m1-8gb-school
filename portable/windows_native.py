@@ -105,6 +105,20 @@ def wait(url,seconds=300):
         except Exception as exc:last=exc;time.sleep(2)
     raise RuntimeError("Local service unavailable: "+url+"; last error: "+str(last))
 
+def patch_webui_windows(venv,log):
+    """Apply a narrow, idempotent compatibility fix to the pinned upstream version."""
+    managed=venv/"Lib"/"site-packages"/"open_webui"/"utils"/"machines"/"managed.py"
+    source=managed.read_text(encoding="utf-8")
+    old="RUN_DIR = Path(tempfile.mkdtemp(prefix='open-webui-', dir='/tmp'))"
+    new="RUN_DIR = Path(tempfile.mkdtemp(prefix='open-webui-'))"
+    if source.count(old)==1 and new not in source:
+        managed.write_text(source.replace(old,new),encoding="utf-8")
+        log("Applied Open WebUI Windows temporary directory compatibility fix.")
+    elif source.count(new)==1 and old not in source:
+        log("Open WebUI Windows compatibility fix already applied.")
+    else:
+        raise RuntimeError("Unexpected Open WebUI managed.py; review pinned version compatibility")
+
 def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=False,root=ROOT):
     if not admin():raise RuntimeError("Administrator approval is required.")
     if profile not in ("2B","4B") or lang not in ("ru","en"):raise ValueError("Invalid selection")
@@ -123,6 +137,8 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     if not python.exists():run([uvexe,"venv","--python","3.12","--managed-python",venv],log,env)
     stage(2,"Open WebUI")
     run([uvexe,"pip","install","--python",python,"open-webui==0.13.5"],log,env)
+    patch_webui_windows(venv,log)
+    (data/"static").mkdir(exist_ok=True)
     binaries=root/"llama";llama=binaries/"llama-cli.exe"
     if not llama.exists():
         archive=cache/"llama.zip";download(LLAMA,archive,log,progress,LLAMA_SHA);unpack(archive,binaries)
