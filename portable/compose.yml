@@ -37,6 +37,8 @@ services:
       WEBUI_ADMIN_PASSWORD: ${WEBUI_ADMIN_PASSWORD:-}
       DEFAULT_LOCALE: ${TUTOR_LOCALE:-ru-RU}
       DEFAULT_MODELS: studytutor
+      DEFAULT_MODEL_PARAMS: '{"function_calling":"legacy"}'
+      DEFAULT_MODEL_METADATA: '{"capabilities":{"builtin_tools":false,"file_context":true,"file_upload":true,"vision":true,"web_search":false,"code_interpreter":false,"terminal":false}}'
       ENABLE_PERSISTENT_CONFIG: "False"
       ENABLE_OLLAMA_API: "False"
       ENABLE_OPENAI_API: "True"
