@@ -10,6 +10,7 @@ on:
       - tutor.py
       - gateway.py
       - webui_start.py
+      - windows_service.py
       - .dockerignore
       - .github/workflows/release-universal.yml
 permissions:
@@ -94,7 +95,7 @@ jobs:
         run: bash macos/build.sh
       - name: Capture actual native installer and progress window
         run: |
-          dist/StudyTutor.app/Contents/MacOS/StudyTutor --screenshots "$PWD/docs/screenshots-v051"
+          dist/StudyTutor.app/Contents/MacOS/StudyTutor --screenshots "$PWD/docs/screenshots-v06"
           test -s docs/screenshots-v051/03-installer-progress.png
       - uses: actions/upload-artifact@v4
         with:
@@ -119,8 +120,25 @@ jobs:
         run: |
           docker compose -f portable/compose.yml run --rm --no-deps --entrypoint /usr/local/bin/llama-cli gateway --version
           docker compose -f portable/compose.yml run --rm --no-deps --entrypoint python gateway -c "import tutor,gateway,subprocess; assert tutor.PRIVATE.is_dir(); assert 'rus' in subprocess.check_output(['/usr/local/bin/tesseract','--list-langs'],text=True); print('Runtime dependencies OK')"
+  windows-native-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install native dependencies and test service startup and local login
+        run: python portable/launcher.py --native-smoke
+      - name: Collect diagnostic logs on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          Get-ScheduledTask -TaskName 'StudyTutor-*' -ErrorAction SilentlyContinue | Format-List
+          Get-ChildItem "$env:ProgramFiles\StudyTutorNativeSmoke\webui-data\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 100 }
   publish:
-    needs: [portable, apple-silicon, runtime]
+    needs: [portable, apple-silicon, runtime, windows-native-smoke]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -148,10 +166,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd release && sha256sum StudyTutor-* > SHA256SUMS.txt)
-          if gh release view v0.5.1 >/dev/null 2>&1; then
-            gh release upload v0.5.1 release/* --clobber
+          if gh release view v0.6.0 >/dev/null 2>&1; then
+            gh release upload v0.6.0 release/* --clobber
           else
-            gh release create v0.5.1 release/* --target "$GITHUB_SHA" --prerelease --title "StudyTutor 0.5.1 — macOS, Windows, Linux" --notes "Native Apple Silicon edition and Docker-based CPU edition for Windows x64, Intel Mac and Linux x64. Russian/English. Docker must be installed separately on portable platforms. Installer builds and runtime dependencies checked in CI; full model inference and parental controls require device testing. Unsigned Windows/Linux binaries; macOS ad-hoc signed, not notarized."
+            gh release create v0.6.0 release/* --target "$GITHUB_SHA" --prerelease --title "StudyTutor 0.6.0 — macOS, Windows, Linux" --notes "Native Apple Silicon and Windows x64 editions. No Docker or WSL required on Windows. Docker-based CPU edition for Intel Mac and Linux x64. Russian/English. 16 GB RAM recommended for 4B. Installer builds and runtime dependencies checked in CI; full model inference and parental controls require device testing. Unsigned Windows/Linux binaries; macOS ad-hoc signed, not notarized."
           fi
       - name: Publish portable wizard screenshots
         run: |
