@@ -89,17 +89,13 @@ jobs:
         run: |
           Get-ScheduledTask -TaskName 'StudyTutor-*' -ErrorAction SilentlyContinue | Format-List
           Get-ChildItem "$env:ProgramFiles\StudyTutorNativeSmoke\webui-data\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 100 }
-  publish:
-    needs: [windows, apple-silicon, windows-native-smoke]
+  publish-macos:
+    needs: [apple-silicon]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-x64
-          path: release
       - uses: actions/download-artifact@v4
         with:
           name: macos-arm64
@@ -108,15 +104,16 @@ jobs:
         with:
           name: native-screenshots
           path: docs/screenshots-v06
-      - name: Publish preview release
+      - name: Publish Apple Silicon independently
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd release && sha256sum StudyTutor-* > SHA256SUMS.txt)
-          if gh release view v0.6.0 >/dev/null 2>&1; then
-            gh release upload v0.6.0 release/* --clobber
+          (cd release && sha256sum StudyTutor-macOS-arm64.zip > SHA256SUMS.txt)
+          tag=v0.6.0-macos-arm64
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
           else
-            gh release create v0.6.0 release/* --target "$GITHUB_SHA" --prerelease --title "StudyTutor 0.6.0 — native macOS and Windows" --notes "Native Apple Silicon and Windows x64 editions, with no container or virtualization requirement. Intel Mac and Linux are not included until a native installer passes integration tests. Russian/English. 16 GB RAM recommended for 4B. Native Windows startup and login checked in CI; real inference and parental controls still require device testing. Unsigned Windows binary; macOS ad-hoc signed, not notarized."
+            gh release create "$tag" release/* --target "$GITHUB_SHA" --prerelease --title "StudyTutor 0.6.0 — macOS Apple Silicon" --notes "Native M1–M5 app, no Docker. Build and automated checks passed. Full installation and real inference on a physical Mac remain to be verified. Ad-hoc signed, not notarized. Windows is tested and published independently."
           fi
       - name: Publish native macOS screenshots
         run: |
@@ -127,3 +124,25 @@ jobs:
           git commit -m "docs: capture bilingual portable installer"
           git pull --rebase origin main
           git push origin HEAD:main
+  publish-windows:
+    needs: [windows, windows-native-smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: release
+      - name: Publish Windows after native integration test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release && sha256sum StudyTutor-Windows-x64.exe > SHA256SUMS.txt)
+          tag=v0.6.0-windows-x64
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
+          else
+            gh release create "$tag" release/* --target "$GITHUB_SHA" --prerelease --title "StudyTutor 0.6.0 — Windows x64" --notes "Native Windows installation, no Docker, WSL or virtualization. Native dependency installation, local startup and admin login verified in CI. Real LLM inference and parental controls need device testing. Unsigned executable."
+          fi
