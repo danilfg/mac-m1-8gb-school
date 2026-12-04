@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-final class Wizard: NSObject, NSApplicationDelegate {
+final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!
     var content: NSView!
     var language = "ru"
@@ -19,6 +19,16 @@ final class Wizard: NSObject, NSApplicationDelegate {
     var detail = NSTextField(wrappingLabelWithString: "")
     var install = NSButton(title: "", target: nil, action: nil)
     var freeGiB: Int = 0
+    var progressView: NSView?
+    var stageText = NSTextField(wrappingLabelWithString: "")
+    var stageBar = NSProgressIndicator()
+    var downloadText = NSTextField(wrappingLabelWithString: "")
+    var downloadBar = NSProgressIndicator()
+    var progressAction = NSButton(title: "", target: nil, action: nil)
+    var progressDir: URL?
+    var progressTimer: Timer?
+    var running = false
+    var installSucceeded = false
     var demo = false
     var screenshotFolder: String? = nil
 
@@ -30,7 +40,7 @@ final class Wizard: NSObject, NSApplicationDelegate {
             demo = true; screenshotFolder = args[i + 1]
         }
         if !demo && !args.contains("--setup") &&
-            FileManager.default.fileExists(atPath: "/Library/Application Support/StudyTutor/language") {
+            FileManager.default.fileExists(atPath: "/Library/Application Support/StudyTutor/installed") {
             NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8080/")!)
             NSApp.terminate(nil)
             return
@@ -42,6 +52,7 @@ final class Wizard: NSObject, NSApplicationDelegate {
         window.title = "StudyTutor"
         window.appearance = NSAppearance(named: .aqua)
         window.isReleasedWhenClosed = false
+        window.delegate = self
         content = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 610))
         content.wantsLayer = true
         content.layer?.backgroundColor = NSColor(calibratedWhite: 0.97, alpha: 1).cgColor
@@ -76,7 +87,7 @@ final class Wizard: NSObject, NSApplicationDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.5 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.5.1 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -87,6 +98,11 @@ final class Wizard: NSObject, NSApplicationDelegate {
                 self.languageMenu.selectItem(at: 1); self.changed()
                 self.modelMenu.selectItem(at: 1); self.vscode.state = .on; self.refresh()
                 self.capture(folder, "02-installer-en.png")
+                self.showProgress()
+                self.stageText.stringValue = "Stage 1 of 5 — Downloading models (demo)"
+                self.downloadText.stringValue = "qwen-4B.gguf • 1,536 MiB • 56% (demo)"
+                self.downloadBar.isIndeterminate = false; self.downloadBar.doubleValue = 56
+                self.capture(folder, "03-installer-progress.png", view: self.progressView)
                 NSApp.terminate(nil)
             }
         }
@@ -114,8 +130,8 @@ final class Wizard: NSObject, NSApplicationDelegate {
         let need = (selected == 1 ? 22 : 20) + (vscode.state == .on ? 1 : 0)
         disk.stringValue = t("Свободно: \(freeGiB) ГиБ   /   Рекомендуется: \(need) ГиБ",
                              "Available: \(freeGiB) GiB   /   Recommended: \(need) GiB")
-        detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Загрузка и запрос пароля будут в Terminal. После установки откроется Open WebUI.",
-                               "Sizes are estimates including caches and temporary files. Downloads and password prompts appear in Terminal. Open WebUI opens after installation.")
+        detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Прогресс — в этом окне. Системный пароль sudo может запрашиваться в Terminal.",
+                               "Sizes are estimates including caches and temporary files. Progress appears here. Terminal may ask for the macOS administrator password.")
         install.title = t("Установить", "Install")
         install.isEnabled = freeGiB >= need && !demo
         if demo { install.isEnabled = true }
@@ -131,26 +147,119 @@ final class Wizard: NSObject, NSApplicationDelegate {
         if thonny.state == .on { apps.append("thonny") }
         if vscode.state == .on { apps.append("visual-studio-code") }
         let profile = modelMenu.indexOfSelectedItem == 1 ? "4B" : "2B"
-        let command = "TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_CONFIRMED=1 TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path))"
-        // Open a temporary executable .command through LaunchServices; no password is stored.
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent("StudyTutor-\(UUID().uuidString).command")
-        let script = "#!/bin/bash\nrm -f -- \"$0\"\n" + command + "\n"
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("StudyTutor-\(UUID().uuidString)", isDirectory: true)
+        let path = dir.appendingPathComponent("Install.command")
+        let command = "TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path))"
+        // Only stage names and download counters are reported, never terminal input or credentials.
+        let resultFile = quote(dir.appendingPathComponent("exit").path)
+        let script = "#!/bin/bash\numask 077\ntrap 'exit 130' INT\ntrap 'exit 143' TERM HUP\n" +
+            command + "\nrc=$?\nprintf '%s\\n' \"$rc\" > " + resultFile + "\nexit \"$rc\"\n"
         do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             try script.write(to: path, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path.path)
+            progressDir = dir
+            running = true; installSucceeded = false
+            showProgress()
             if !NSWorkspace.shared.open(path) { throw NSError(domain: "StudyTutor", code: 1) }
-            NSApp.terminate(nil)
+            progressTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.updateProgress() }
         } catch {
+            running = false
+            window.contentView = content
+            try? FileManager.default.removeItem(at: dir)
             let alert = NSAlert()
             alert.messageText = t("Не удалось открыть установку", "Unable to open installer")
             alert.informativeText = error.localizedDescription; alert.runModal()
         }
     }
 
-    func capture(_ folder: String, _ filename: String) {
-        content.layoutSubtreeIfNeeded(); content.displayIfNeeded()
-        guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { exit(2) }
-        content.cacheDisplay(in: content.bounds, to: bitmap)
+    func showProgress() {
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 610))
+        v.wantsLayer = true; v.layer?.backgroundColor = NSColor(calibratedWhite: 0.97, alpha: 1).cgColor
+        func add(_ field: NSView, _ y: CGFloat, _ h: CGFloat) {
+            field.frame = NSRect(x: 32, y: y, width: 656, height: h); v.addSubview(field)
+        }
+        let title = NSTextField(labelWithString: t("Установка StudyTutor", "Installing StudyTutor"))
+        title.font = .systemFont(ofSize: 26, weight: .bold); add(title, 540, 38)
+        let info = NSTextField(wrappingLabelWithString: t("Прогресс показывает завершённые этапы, а не расчёт времени. Terminal может запросить системный пароль или подтверждение.", "Progress tracks completed stages, not time estimates. Terminal may ask for the system password or confirmation."))
+        info.textColor = .secondaryLabelColor; info.font = .systemFont(ofSize: 14); add(info, 465, 65)
+        stageText.font = .systemFont(ofSize: 18, weight: .semibold)
+        stageText.stringValue = t("Подготовка установки…", "Preparing installation…"); add(stageText, 399, 46)
+        stageBar.style = .bar; stageBar.isIndeterminate = false; stageBar.minValue = 0; stageBar.maxValue = 5; stageBar.doubleValue = 0; add(stageBar, 370, 18)
+        downloadText.font = .systemFont(ofSize: 14)
+        downloadText.stringValue = t("Подготовка компонентов", "Preparing components"); add(downloadText, 288, 54)
+        downloadBar.style = .bar; downloadBar.isIndeterminate = true; downloadBar.minValue = 0; downloadBar.maxValue = 100
+        add(downloadBar, 259, 18); downloadBar.startAnimation(nil)
+        let note = NSTextField(wrappingLabelWithString: t("Для моделей отображается фактический объём скачанных данных и процент, когда curl сообщает общий размер. Для зависимостей без известного размера — индикатор активности.", "Model downloads show actual downloaded data and a percentage when curl reports a total. Dependencies without a known size use an activity indicator."))
+        note.textColor = .secondaryLabelColor; add(note, 150, 88)
+        progressAction.title = t("Назад", "Back"); progressAction.target = self; progressAction.action = #selector(progressDone)
+        progressAction.isEnabled = !running; progressAction.bezelStyle = .rounded
+        progressAction.frame = NSRect(x: 490, y: 35, width: 198, height: 42); v.addSubview(progressAction)
+        progressView = v; window.contentView = v
+    }
+
+    func updateProgress() {
+        guard let dir = progressDir else { return }
+        func read(_ file: String) -> String? { try? String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8) }
+        if let status = read("exit"), let rc = Int(status.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            running = false; installSucceeded = rc == 0
+            progressTimer?.invalidate(); progressTimer = nil
+            downloadBar.stopAnimation(nil); downloadBar.isIndeterminate = false
+            if rc == 0 {
+                stageBar.doubleValue = 5; downloadBar.doubleValue = 100
+                stageText.stringValue = t("Установка завершена", "Installation complete")
+                downloadText.stringValue = t("Open WebUI готов к первичной настройке родителем.", "Open WebUI is ready for initial parent configuration.")
+            } else {
+                downloadBar.doubleValue = 0
+                stageText.stringValue = t("Установка остановлена (код \(rc))", "Installation stopped (code \(rc))")
+                downloadText.stringValue = t("Посмотрите сообщение в Terminal и повторите установку. Скачанные компоненты сохраняются.", "Review the Terminal error and retry. Downloaded components are retained.")
+            }
+            progressAction.title = installSucceeded ? t("Открыть чат", "Open chat") : t("Повторить", "Retry")
+            progressAction.isEnabled = true
+            try? FileManager.default.removeItem(at: dir); progressDir = nil
+            return
+        }
+        if let line = read("stage") {
+            let fields = line.trimmingCharacters(in: .newlines).split(separator: "\t", maxSplits: 1)
+            if fields.count == 2, let step = Int(fields[0]) {
+                stageBar.doubleValue = Double(max(0,min(5,step-1)))
+                stageText.stringValue = t("Этап \(min(step,5)) из 5 — ", "Stage \(min(step,5)) of 5 — ") + String(fields[1])
+            }
+        }
+        if let download = read("download") {
+            let fields = download.trimmingCharacters(in: .newlines).split(separator: "\t", maxSplits: 1)
+            if fields.count == 2 {
+                let size = (try? FileManager.default.attributesOfItem(atPath: String(fields[1]))[.size] as? NSNumber)?.int64Value ?? 0
+                var message = "\(fields[0]) • \(size / 1048576) MiB"
+                let raw = read("download.log") ?? ""
+                if let range = raw.range(of: #"\d+(?:\.\d+)?%"#, options: [.regularExpression,.backwards]),
+                   let percent = Double(raw[range].dropLast()) {
+                    downloadBar.isIndeterminate = false; downloadBar.doubleValue = min(100, max(0, percent))
+                    message += " • \(Int(percent))%"
+                } else {
+                    downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil)
+                }
+                downloadText.stringValue = message
+                return
+            }
+        }
+        downloadText.stringValue = t("Обработка компонентов…", "Processing components…")
+        downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil)
+    }
+
+    @objc func progressDone() {
+        if installSucceeded { NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8080/")!); NSApp.terminate(nil) }
+        else { window.contentView = content; refresh() }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !running }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { running ? .terminateCancel : .terminateNow }
+
+    func capture(_ folder: String, _ filename: String, view: NSView? = nil) {
+        let target = view ?? content!
+        target.layoutSubtreeIfNeeded(); target.displayIfNeeded()
+        guard let bitmap = target.bitmapImageRepForCachingDisplay(in: target.bounds) else { exit(2) }
+        target.cacheDisplay(in: target.bounds, to: bitmap)
         guard let png = bitmap.representation(using: .png, properties: [:]) else { exit(2) }
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
