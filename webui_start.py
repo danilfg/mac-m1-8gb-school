@@ -9,6 +9,8 @@ settings={
  "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","HF_HUB_DISABLE_TELEMETRY":"1","ANONYMIZED_TELEMETRY":"False",
  "WEBUI_AUTH":"True","ENABLE_SIGNUP":"False","DEFAULT_USER_ROLE":"pending","DEFAULT_LOCALE":"en-US" if language=="en" else "ru-RU",
  "ENABLE_PERSISTENT_CONFIG":"False",
+ "DEFAULT_MODELS":"studytutor", "DEFAULT_MODEL_PARAMS":'{"function_calling":"legacy"}',
+ "DEFAULT_MODEL_METADATA":'{"capabilities":{"builtin_tools":false,"file_context":true,"file_upload":true,"vision":true,"web_search":false,"code_interpreter":false,"terminal":false}}',
  "ENABLE_OLLAMA_API":"False","ENABLE_OPENAI_API":"True","OPENAI_API_BASE_URL":"http://127.0.0.1:8765/v1","OPENAI_API_KEY":"local",
  "ENABLE_DIRECT_CONNECTIONS":"False","ENABLE_WEB_SEARCH":"False","ENABLE_RAG_WEB_SEARCH":"False",
  "ENABLE_CODE_EXECUTION":"False","ENABLE_CODE_INTERPRETER":"False","ENABLE_IMAGE_GENERATION":"False","ENABLE_API_KEYS":"False",
