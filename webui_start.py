@@ -39,6 +39,10 @@ if not keyfile.exists():
 secret=keyfile.read_text(encoding="ascii").strip()
 if not secret:
     raise RuntimeError("Empty WebUI secret key in protected data directory")
+if os.name=="nt":
+    static=data/"static"
+    static.mkdir(exist_ok=True)
+    settings["STATIC_DIR"]=str(static)
 settings["WEBUI_SECRET_KEY"]=secret
 settings["WEBUI_SECRET_KEY_FILE"]=str(keyfile)
 os.environ.update(settings)
