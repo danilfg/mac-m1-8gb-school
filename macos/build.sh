@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+APP="$PWD/dist/StudyTutor.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/vscode"
+swiftc -swift-version 5 -O -target arm64-apple-macos13.0 -framework AppKit macos/StudyTutor.swift -o "$APP/Contents/MacOS/StudyTutor"
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>StudyTutor</string>
+<key>CFBundleIdentifier</key><string>tech.studytutor.app</string>
+<key>CFBundleName</key><string>StudyTutor</string>
+<key>CFBundleDisplayName</key><string>StudyTutor</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.4.0</string>
+<key>CFBundleVersion</key><string>4</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>CFBundleDevelopmentRegion</key><string>ru</string>
+<key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+for f in Install.command Install-OpenWebUI.command Install-Backend.command Install-VSCode.command tutor.py gateway.py webui_start.py index.html README.md; do cp "$f" "$APP/Contents/Resources/"; done
+cp vscode/package.json vscode/extension.js "$APP/Contents/Resources/vscode/"
+chmod +x "$APP"/Contents/Resources/*.command
+plutil -lint "$APP/Contents/Info.plist"
+codesign --force --sign - "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
+ditto -c -k --sequesterRsrc --keepParent "$APP" dist/StudyTutor-macOS-arm64.zip
+(cd dist && shasum -a 256 StudyTutor-macOS-arm64.zip > SHA256SUMS.txt)
