@@ -5,8 +5,8 @@ from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BASE=Path(__file__).resolve().parent
-PRIVATE=BASE/'private'
-BIN=Path('/opt/homebrew/bin')
+PRIVATE=Path(os.environ.get('TUTOR_PRIVATE',str(BASE/'private')))
+BIN=Path(os.environ.get('TUTOR_BIN','/opt/homebrew/bin'))
 HOST='127.0.0.1:8765'
 LOCK=threading.Lock()
 BLOCK=re.compile(r'порн\w*|хентай|\b(?:porn\w*|nsfw|hentai)\b|(?:обой[тд]и|отключи|взломай)\s+(?:родительск\w*|фильтр\w*|ограничени\w*)',re.I)
