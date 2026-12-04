@@ -76,7 +76,7 @@ final class Wizard: NSObject, NSApplicationDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.4 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.5 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
