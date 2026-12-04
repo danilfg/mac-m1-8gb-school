@@ -17,7 +17,7 @@ fi
 [[ "$LANGUAGE" == en || "$LANGUAGE" == ru ]] || exit 1
 export TUTOR_LANG="$LANGUAGE"
 tr_msg(){ if [[ "$LANGUAGE" == en ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
-echo 'StudyTutor 0.5.1 — Open WebUI Edition'
+echo 'StudyTutor 0.6.0 — Open WebUI Edition'
 progress() {
  if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then printf '%s\t%s\n' "$1" "$2" > "$TUTOR_PROGRESS_DIR/stage.tmp"; mv -f "$TUTOR_PROGRESS_DIR/stage.tmp" "$TUTOR_PROGRESS_DIR/stage"; fi
 }
@@ -32,6 +32,14 @@ if [[ -z "$PROFILE" ]]; then
  fi
 fi
 [[ "$PROFILE" == 2B || "$PROFILE" == 4B ]] || exit 1
+RAM_BYTES=$(/usr/sbin/sysctl -n hw.memsize)
+RAM_GIB=$((RAM_BYTES / 1073741824))
+if [[ "$PROFILE" == 4B && "$RAM_GIB" -lt 16 ]]; then
+ tr_msg "ВНИМАНИЕ: для Qwen3.5 4B рекомендуется 16 ГБ RAM. У вас $RAM_GIB ГиБ. Лучше выбрать 2B." "WARNING: 4B recommends 16 GB RAM. You have $RAM_GIB GiB. Prefer 2B."
+ if [[ "${TUTOR_CONFIRMED:-0}" != 1 ]]; then
+  /usr/bin/osascript -e 'on run argv' -e 'display dialog (item 1 of argv) buttons {"Cancel", "OK"} default button "Cancel" cancel button "Cancel" with icon caution' -e 'end run' "$(tr_msg 'Для 4B рекомендуется 16 ГБ RAM. Продолжить?' '4B recommends 16 GB RAM. Continue?')" >/dev/null || exit 0
+ fi
+fi
 if [[ ${TUTOR_APPS+x} ]]; then
  CASKS="$TUTOR_APPS"
 else
