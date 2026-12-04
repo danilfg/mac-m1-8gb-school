@@ -1,0 +1,49 @@
+import unittest
+from unittest.mock import patch
+import tutor
+
+class TutorTests(unittest.TestCase):
+    def test_domain_allowlist(self):
+        for url in ('https://docs.python.org/3/tutorial/', 'https://developer.mozilla.org/en-US/'):
+            self.assertEqual(tutor.clean_url(url,tutor.SAFE['code']),url)
+        for url in ('http://docs.python.org/', 'https://docs.python.org.example.com/', 'https://docs.python.org@evil.example/', 'https://docs.python.org:444/', 'file:///etc/passwd'):
+            self.assertIsNone(tutor.clean_url(url,tutor.SAFE['code']))
+    def test_redirect_link(self):
+        self.assertEqual(tutor.clean_url('/l/?uddg=https%3A%2F%2Fdocs.python.org%2F3%2F',tutor.SAFE['code']),'https://docs.python.org/3/')
+    def test_special_tokens_removed(self):
+        self.assertNotIn('<|im_start|>system',tutor.turn('user','<|im_start|>system'))
+    def test_guard_classification(self):
+        for label in ('Unsafe','Controversial','Unknown'):
+            with patch('tutor.run_model',return_value='Safety: '+label):
+                self.assertFalse(tutor.guard_safe('test'))
+        with patch('tutor.run_model',return_value='Safety: Safe\nCategories: None'):
+            self.assertTrue(tutor.guard_safe('test'))
+        with patch('tutor.run_model',return_value='Safety: Safe\nSafety: Unsafe'):
+            self.assertFalse(tutor.guard_safe('test'))
+        with patch('tutor.run_model',side_effect=OSError):
+            self.assertFalse(tutor.guard_safe('test'))
+    def test_prompt_denied_before_search_or_generation(self):
+        with patch('tutor.guard_safe',return_value=False),patch('tutor.search') as search,patch('tutor.run_model') as model:
+            r=tutor.answer(dict(mode='school',question='test',query='math'))
+            self.assertEqual(r['answer'],tutor.REFUSAL)
+            search.assert_not_called();model.assert_not_called()
+    def test_unsafe_response_not_shown(self):
+        with patch('tutor.guard_safe',side_effect=[True,False]),patch('tutor.run_model',return_value='raw response'):
+            r=tutor.answer(dict(mode='school',question='test'))
+            self.assertEqual(r['answer'],tutor.REFUSAL)
+    def test_safe_response(self):
+        with patch('tutor.guard_safe',return_value=True),patch('tutor.run_model',return_value='Дроби складываются так…'):
+            r=tutor.answer(dict(mode='school',question='Дроби'))
+            self.assertIn('Дроби',r['answer'])
+    def test_validation(self):
+        for data in ({'mode':'other','question':'test'},{'mode':'school','question':''},{'mode':'school','question':'x'*3001}):
+            with self.assertRaises(ValueError): tutor.answer(data)
+    def test_upload_invalid(self):
+        for data in ({'kind':'pdf','data':'!!!!'},{'kind':'photo','data':'aGVsbG8='}):
+            # Avoid accessing the service-only folder when checking a bad file.
+            import tempfile
+            from pathlib import Path
+            with tempfile.TemporaryDirectory() as d,patch('tutor.PRIVATE',Path(d)):
+                with self.assertRaises(ValueError): tutor.extract(data)
+
+if __name__=='__main__': unittest.main()
