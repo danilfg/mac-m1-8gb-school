@@ -173,6 +173,25 @@ class Wizard:
         finally:self.events.put(("done",ok))
 
 if __name__=="__main__":
+    if "--self-test" in sys.argv:
+        for path in (COMPOSE, BASE/"portable"/"Dockerfile", BASE/"portable"/"download_models.py", BASE/"tutor.py", BASE/"gateway.py", BASE/".dockerignore"):
+            if not path.is_file(): raise SystemExit("Missing resource: "+str(path))
+        sys.exit(0)
     if "--setup" not in sys.argv and healthy():
         webbrowser.open(URL);sys.exit(0)
-    root=tk.Tk();Wizard(root);root.mainloop()
+    root=tk.Tk();wizard=Wizard(root)
+    if "--screenshots" in sys.argv:
+        from PIL import ImageGrab
+        target=Path(sys.argv[sys.argv.index("--screenshots")+1]);target.mkdir(parents=True,exist_ok=True)
+        def capture():
+            root.update_idletasks()
+            def snap(name):
+                root.update()
+                x,y=root.winfo_rootx(),root.winfo_rooty()
+                ImageGrab.grab(bbox=(x,y,x+root.winfo_width(),y+root.winfo_height())).save(target/name)
+            snap("01-portable-ru.png")
+            wizard.lang.set("English");wizard.profile.set("4B");wizard.vscode.set(True);wizard.refresh()
+            snap("02-portable-en.png")
+            root.destroy()
+        root.after(1000,capture)
+    root.mainloop()
