@@ -1,12 +1,34 @@
-# StudyTutor — Open WebUI Edition (0.4.0)
+# StudyTutor — Open WebUI Edition (0.5.0)
 
-[Русский](README.md) · [English](README.en.md) · [Download for Apple Silicon](https://github.com/danilfg/mac-m1-8gb-school/releases/tag/v0.4.0)
+[Русский](README.md) · [English](README.en.md) · [Download for Apple Silicon](https://github.com/danilfg/mac-m1-8gb-school/releases)
 
 A local school and coding assistant for MacBook Air M1 / 8 GB. Uses original Open WebUI and a separate moderated gateway. Models, OCR and document retrieval run locally; only explicitly requested search topics are sent to the search provider.
 
 **Experimental prerelease.** Not a certified parental-control product. The complete model installation, inference and access restrictions must be verified on the child's Mac before use.
 
-## Install
+## Cross-platform edition 0.5.0
+
+| Platform | Release asset | Recommended RAM |
+|---|---|---|
+| macOS Apple Silicon | `StudyTutor-macOS-arm64.zip` | 8 GB+ |
+| macOS Intel x64 | `StudyTutor-macOS-x64.zip` | 16 GB+ |
+| Windows x64 | `StudyTutor-Windows-x64.exe` | 16 GB+ |
+| Linux x64 (Ubuntu 24.04 or compatible) | `StudyTutor-Linux-x64.tar.gz` | 16 GB+ |
+
+[Releases](https://github.com/danilfg/mac-m1-8gb-school/releases) · [Universal build](https://github.com/danilfg/mac-m1-8gb-school/actions/workflows/release-universal.yml)
+
+Release 0.5.0 is published after successful build checks. Apple Silicon retains the native non-Docker setup. Other platforms use CPU inference in Docker (no CUDA/Vulkan yet); 8 GB is experimental. Windows ARM is not supported yet.
+
+1. Install and start [Docker Desktop](https://docs.docker.com/get-docker/) (Windows / Intel Mac), or Docker Engine with Compose (Linux). Windows requires Linux containers, usually WSL 2.
+2. Download the matching 0.5.0 release asset once published; verify its SHA256. Run the EXE, extracted Mac app or Linux binary. Builds are not commercially signed or notarized.
+3. Choose language and model (2B for low memory, 4B for 16+ GB). Allow 30/32 GiB free disk space, plus 1 GiB for optional VS Code. Docker storage must have sufficient space.
+4. Enter a local parent email and password of at least 12 characters. Click Install / update. The wizard builds the gateway, downloads Open WebUI and weights, starts services and verifies the administrator login. Bootstrap credentials are cleared from container configuration after verification. Thonny / VS Code selections show links for separate installation.
+5. Create a separate non-admin student account and verify restrictions. Only the parent should have Docker access. Do not expose ports or grant the child Docker group membership.
+6. Subsequent app launches open the chat if services are running. Use `--setup` to reopen the wizard. A student can use a shortcut to http://127.0.0.1:8080/ while the parent's Docker service is running.
+
+For diagnostics use `docker ps` and `docker logs --tail 100 studytutor-gateway-1` or `studytutor-webui-1`. With a repository checkout use `docker compose -f portable/compose.yml ps`. Do not delete volumes if you want to retain chats and weights.
+
+## Install — native Apple Silicon app
 
 1. Download StudyTutor-macOS-arm64.zip from Releases and extract it. Verify the SHA256 checksum if desired.
 2. Open StudyTutor.app from the parent's macOS administrator account.
