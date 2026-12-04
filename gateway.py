@@ -42,7 +42,7 @@ def messages_to_text(messages):
 
 def complete(body):
     if body.get("model")!=MODEL: raise ValueError("Неизвестная модель.")
-    if body.get("tools") or body.get("functions") or body.get("tool_choice") not in (None,"none"): raise ValueError("Внешние инструменты отключены.")
+    if body.get("tools") or body.get("functions") or body.get("tool_choice") not in (None,"none","auto"): raise ValueError("Внешние инструменты отключены.")
     q,extra=messages_to_text(body.get("messages"))
     # Explicit search command only; no tool calls, remote URLs, or automatic searches.
     query=""
