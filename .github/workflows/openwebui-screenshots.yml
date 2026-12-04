@@ -15,7 +15,7 @@ concurrency:
 jobs:
   capture:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,21 +28,25 @@ jobs:
           PYTHONPATH=. python scripts/demo_gateway.py > /tmp/demo-gateway.log 2>&1 &
           for i in {1..15}; do curl -fsS http://127.0.0.1:8765/v1/models && break; sleep 1; done
           curl -fsS http://127.0.0.1:8765/v1/models
-          docker run -d --name webui-demo --network host \
-            -e WEBUI_AUTH=False -e ENABLE_OLLAMA_API=False -e ENABLE_OPENAI_API=True \
-            -e OPENAI_API_BASE_URL=http://127.0.0.1:8765/v1 -e OPENAI_API_KEY=local -e DEFAULT_MODELS=studytutor \
-            -e 'DEFAULT_MODEL_PARAMS={"function_calling":"legacy"}' \
-            -e 'DEFAULT_MODEL_METADATA={"capabilities":{"builtin_tools":false,"file_context":true,"file_upload":true,"vision":true,"web_search":false,"code_interpreter":false,"terminal":false}}' \
-            -e ENABLE_TITLE_GENERATION=False -e ENABLE_TAGS_GENERATION=False \
-            -e ENABLE_FOLLOW_UP_GENERATION=False -e ENABLE_WEB_SEARCH=False \
-            -e DEFAULT_LOCALE=ru-RU -e ENABLE_PERSISTENT_CONFIG=False \
-            -e RAG_EMBEDDING_MODEL_AUTO_UPDATE=False -e HF_HUB_OFFLINE=1 \
-            ghcr.io/open-webui/open-webui:v0.13.5
+          python -m venv "$RUNNER_TEMP/webui-venv"
+          "$RUNNER_TEMP/webui-venv/bin/python" -m pip install uv
+          "$RUNNER_TEMP/webui-venv/bin/uv" pip install --python "$RUNNER_TEMP/webui-venv/bin/python" torch --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/webui-venv/bin/uv" pip install --python "$RUNNER_TEMP/webui-venv/bin/python" open-webui==0.13.5
+          mkdir -p "$RUNNER_TEMP/webui-demo"
+          cd "$RUNNER_TEMP/webui-demo"
+          export DATA_DIR="$PWD/data" WEBUI_AUTH=False ENABLE_OLLAMA_API=False ENABLE_OPENAI_API=True
+          export OPENAI_API_BASE_URL=http://127.0.0.1:8765/v1 OPENAI_API_KEY=local DEFAULT_MODELS=studytutor
+          export DEFAULT_MODEL_PARAMS='{"function_calling":"legacy"}'
+          export DEFAULT_MODEL_METADATA='{"capabilities":{"builtin_tools":false,"file_context":true,"file_upload":true,"vision":true,"web_search":false,"code_interpreter":false,"terminal":false}}'
+          export ENABLE_TITLE_GENERATION=False ENABLE_TAGS_GENERATION=False ENABLE_FOLLOW_UP_GENERATION=False ENABLE_WEB_SEARCH=False
+          export DEFAULT_LOCALE=ru-RU ENABLE_PERSISTENT_CONFIG=False RAG_EMBEDDING_MODEL_AUTO_UPDATE=False
+          export RAG_EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+          "$RUNNER_TEMP/webui-venv/bin/open-webui" serve --host 127.0.0.1 --port 8080 > /tmp/webui-demo.log 2>&1 &
           for i in {1..120}; do
             if curl -fsS http://127.0.0.1:8080/health; then exit 0; fi
             sleep 2
           done
-          docker logs webui-demo
+          cat /tmp/webui-demo.log
           exit 1
       - run: python scripts/openwebui_screenshots.py
       - uses: actions/upload-artifact@v4
