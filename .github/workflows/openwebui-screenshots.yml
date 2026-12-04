@@ -26,9 +26,11 @@ jobs:
       - name: Start isolated demo gateway and original Open WebUI
         run: |
           PYTHONPATH=. python scripts/demo_gateway.py > /tmp/demo-gateway.log 2>&1 &
+          for i in {1..15}; do curl -fsS http://127.0.0.1:8765/v1/models && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8765/v1/models
           docker run -d --name webui-demo --network host \
             -e WEBUI_AUTH=False -e ENABLE_OLLAMA_API=False -e ENABLE_OPENAI_API=True \
-            -e OPENAI_API_BASE_URL=http://127.0.0.1:8765/v1 -e OPENAI_API_KEY=local \
+            -e OPENAI_API_BASE_URL=http://127.0.0.1:8765/v1 -e OPENAI_API_KEY=local -e DEFAULT_MODELS=studytutor \
             -e ENABLE_TITLE_GENERATION=False -e ENABLE_TAGS_GENERATION=False \
             -e ENABLE_FOLLOW_UP_GENERATION=False -e ENABLE_WEB_SEARCH=False \
             -e DEFAULT_LOCALE=ru-RU -e ENABLE_PERSISTENT_CONFIG=False \
@@ -45,7 +47,9 @@ jobs:
         if: always()
         with:
           name: openwebui-screenshots
-          path: docs/screenshots-v04/*openwebui*.png
+          path: |
+            docs/screenshots-v04/*openwebui*.png
+            docs/screenshots-v04/debug-*.png
       - name: Publish screenshots
         run: |
           git config user.name "github-actions[bot]"
