@@ -19,7 +19,7 @@ done
 LLAMA=/opt/homebrew/bin/llama-cli
 PYTHON=/opt/homebrew/bin/python3
 [[ -x "$LLAMA" && -x "$PYTHON" ]] || { echo 'Не найдены llama-cli или python3.'; exit 1; }
-"$PYTHON" -m py_compile tutor.py
+"$PYTHON" -B -c 'import ast; ast.parse(open("tutor.py").read()); ast.parse(open("gateway.py").read())'
 /opt/homebrew/bin/tesseract --list-langs | grep -qx rus
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -77,7 +77,7 @@ cat > "$TMP/service.plist" <<EOF
 <key>ProgramArguments</key><array><string>$PYTHON</string><string>-B</string><string>$BASE/$ENTRY</string></array>
 <key>UserName</key><string>$SVC</string>
 <key>WorkingDirectory</key><string>$BASE</string>
-<key>EnvironmentVariables</key><dict><key>HOME</key><string>$BASE/private</string><key>TUTOR_GPU</key><string>99</string></dict>
+<key>EnvironmentVariables</key><dict><key>HOME</key><string>$BASE/private</string><key>TUTOR_GPU</key><string>99</string><key>TUTOR_LANG</key><string>${TUTOR_LANG:-ru}</string></dict>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>15</integer>
 <key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string>
 </dict></plist>
