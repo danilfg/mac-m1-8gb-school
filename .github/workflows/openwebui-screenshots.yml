@@ -31,6 +31,8 @@ jobs:
           docker run -d --name webui-demo --network host \
             -e WEBUI_AUTH=False -e ENABLE_OLLAMA_API=False -e ENABLE_OPENAI_API=True \
             -e OPENAI_API_BASE_URL=http://127.0.0.1:8765/v1 -e OPENAI_API_KEY=local -e DEFAULT_MODELS=studytutor \
+            -e 'DEFAULT_MODEL_PARAMS={"function_calling":"legacy"}' \
+            -e 'DEFAULT_MODEL_METADATA={"capabilities":{"builtin_tools":false,"file_context":true,"file_upload":true,"vision":true,"web_search":false,"code_interpreter":false,"terminal":false}}' \
             -e ENABLE_TITLE_GENERATION=False -e ENABLE_TAGS_GENERATION=False \
             -e ENABLE_FOLLOW_UP_GENERATION=False -e ENABLE_WEB_SEARCH=False \
             -e DEFAULT_LOCALE=ru-RU -e ENABLE_PERSISTENT_CONFIG=False \
