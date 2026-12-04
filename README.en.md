@@ -53,6 +53,10 @@ cd mac-m1-8gb-school
 bash Install.command
 ```
 
+## 0.5.1 — native installation progress
+
+The Apple Silicon wizard shows five installation stages, actual downloaded model bytes and a percentage when curl reports a total. Other dependencies use an activity indicator. Terminal remains available for system sudo requests, Homebrew confirmations and diagnostics. Local parent credentials use dialogs and invalid entries are retried instead of aborting setup. A retry reuses downloaded weights and installed packages. The new screenshot is published by the release workflow after CI succeeds.
+
 ## After installation
 
 The application is installed in Applications as ИИ-репетитор.app. Double-click to open the original Open WebUI at http://127.0.0.1:8080/. Both background services start at boot. To reopen the native setup wizard as parent:
