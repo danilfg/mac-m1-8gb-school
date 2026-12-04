@@ -11,6 +11,8 @@ on:
       - gateway.py
       - webui_start.py
       - windows_service.py
+      - scripts/windows_smoke.py
+      - tests/**
       - .dockerignore
       - .github/workflows/release-universal.yml
 permissions:
