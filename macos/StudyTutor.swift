@@ -152,8 +152,8 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let command = "TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path))"
         // Only stage names and download counters are reported, never terminal input or credentials.
         let resultFile = quote(dir.appendingPathComponent("exit").path)
-        let script = "#!/bin/bash\numask 077\ntrap 'exit 130' INT\ntrap 'exit 143' TERM HUP\n" +
-            command + "\nrc=$?\nprintf '%s\\n' \"$rc\" > " + resultFile + "\nexit \"$rc\"\n"
+        let script = "#!/bin/bash\numask 077\nresult=" + resultFile + "\nfinish() { rc=$?; printf '%s\\n' \"$rc\" > \"$result.tmp\"; mv -f \"$result.tmp\" \"$result\"; }\ntrap finish EXIT\ntrap 'exit 130' INT\ntrap 'exit 143' TERM HUP\n" +
+            command + "\nexit $?\n"
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             try script.write(to: path, atomically: true, encoding: .utf8)
