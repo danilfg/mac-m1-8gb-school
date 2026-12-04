@@ -1,5 +1,5 @@
 """Start original Open WebUI with conservative local-only defaults."""
-import os, json, subprocess, secrets
+import os, json, secrets, sys
 from pathlib import Path
 base=Path(__file__).resolve().parent
 data=base/"webui-data"
@@ -44,5 +44,12 @@ settings["WEBUI_SECRET_KEY_FILE"]=str(keyfile)
 os.environ.update(settings)
 exe=base/("webui-venv/Scripts/open-webui.exe" if os.name=="nt" else "webui-venv/bin/open-webui")
 args=[str(exe),"serve","--host","127.0.0.1","--port","8080"]
-if os.name=="nt":raise SystemExit(subprocess.call(args))
+if os.name=="nt":
+    # Invoke the installed console entry point in the task process itself.
+    # This avoids nested console launchers and preserves the service log.
+    from importlib.metadata import entry_points
+    entry=next(iter(entry_points(group="console_scripts",name="open-webui")))
+    print("Starting Open WebUI in protected data directory",flush=True)
+    sys.argv=args
+    raise SystemExit(entry.load()())
 os.execv(str(exe),args)
