@@ -1,0 +1,62 @@
+name: Open WebUI screenshots
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/openwebui_screenshots.py
+      - scripts/demo_gateway.py
+      - .github/workflows/openwebui-screenshots.yml
+permissions:
+  contents: write
+concurrency:
+  group: studytutor-openwebui-shots
+  cancel-in-progress: true
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: Start isolated demo gateway and original Open WebUI
+        run: |
+          PYTHONPATH=. python scripts/demo_gateway.py > /tmp/demo-gateway.log 2>&1 &
+          docker run -d --name webui-demo --network host \
+            -e WEBUI_AUTH=False -e ENABLE_OLLAMA_API=False -e ENABLE_OPENAI_API=True \
+            -e OPENAI_API_BASE_URL=http://127.0.0.1:8765/v1 -e OPENAI_API_KEY=local \
+            -e ENABLE_TITLE_GENERATION=False -e ENABLE_TAGS_GENERATION=False \
+            -e ENABLE_FOLLOW_UP_GENERATION=False -e ENABLE_WEB_SEARCH=False \
+            -e DEFAULT_LOCALE=ru-RU -e ENABLE_PERSISTENT_CONFIG=False \
+            -e RAG_EMBEDDING_MODEL_AUTO_UPDATE=False -e HF_HUB_OFFLINE=1 \
+            ghcr.io/open-webui/open-webui:v0.13.5
+          for i in {1..120}; do
+            if curl -fsS http://127.0.0.1:8080/health; then exit 0; fi
+            sleep 2
+          done
+          docker logs webui-demo
+          exit 1
+      - run: python scripts/openwebui_screenshots.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openwebui-screenshots
+          path: docs/screenshots-v04/*openwebui*.png
+      - name: Publish screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots-v04/*openwebui*.png
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "docs: capture original Open WebUI in Russian and English"
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: Logs on failure
+        if: failure()
+        run: |
+          docker logs webui-demo || true
+          cat /tmp/demo-gateway.log || true
