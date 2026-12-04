@@ -89,7 +89,11 @@ sudo launchctl bootstrap system "$PLIST"
 URL=http://127.0.0.1:8765/
 if [[ "${TUTOR_EDITION:-legacy}" == openwebui ]]; then URL=http://127.0.0.1:8080/; fi
 /usr/bin/osacompile -o "$TMP/ИИ-репетитор.app" -e "do shell script \"/usr/bin/open -a Safari $URL\""
-sudo /usr/bin/ditto "$TMP/ИИ-репетитор.app" '/Applications/ИИ-репетитор.app'
+if [[ -n "${TUTOR_APP_BUNDLE:-}" && -d "$TUTOR_APP_BUNDLE/Contents/MacOS" ]]; then
+ sudo /usr/bin/ditto "$TUTOR_APP_BUNDLE" '/Applications/ИИ-репетитор.app'
+else
+ sudo /usr/bin/ditto "$TMP/ИИ-репетитор.app" '/Applications/ИИ-репетитор.app'
+fi
 sudo /usr/sbin/chown -R root:wheel '/Applications/ИИ-репетитор.app'
 sudo /bin/chmod -R go-w '/Applications/ИИ-репетитор.app'
 for i in {1..15}; do
