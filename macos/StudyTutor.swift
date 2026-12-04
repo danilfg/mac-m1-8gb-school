@@ -19,6 +19,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var detail = NSTextField(wrappingLabelWithString: "")
     var install = NSButton(title: "", target: nil, action: nil)
     var freeGiB: Int = 0
+    var ramGiB: Int = Int(ProcessInfo.processInfo.physicalMemory / 1073741824)
     var progressView: NSView?
     var stageText = NSTextField(wrappingLabelWithString: "")
     var stageBar = NSProgressIndicator()
@@ -47,6 +48,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let bytes = (try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         freeGiB = demo ? 87 : Int(bytes / 1073741824)
+        if demo { ramGiB = 8 }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 610),
             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "StudyTutor"
@@ -87,7 +89,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.5.1 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.6.0 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -116,11 +118,11 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func refresh() {
         let selected = max(0, modelMenu.indexOfSelectedItem)
         heading.stringValue = t("Установка ИИ-репетитора", "Install StudyTutor")
-        subtitle.stringValue = t("Локальная учёба и программирование • Open WebUI", "Local learning and coding • Open WebUI")
+        subtitle.stringValue = t("Локальная учёба • Open WebUI • \(ramGiB) ГБ RAM", "Local learning • Open WebUI • \(ramGiB) GB RAM")
         langLabel.stringValue = t("Язык интерфейса", "Interface language")
         modelLabel.stringValue = t("Основная модель", "Main model")
         modelMenu.removeAllItems()
-        modelMenu.addItems(withTitles: [t("2B — экономная · ~1,3 ГБ", "2B — lightweight · ~1.3 GB"), t("4B — выше качество · ~2,8 ГБ", "4B — higher quality · ~2.8 GB")])
+        modelMenu.addItems(withTitles: [t("2B — экономная · ~1,3 ГБ", "2B — lightweight · ~1.3 GB"), t("4B — ~2,8 ГБ · RAM от 16 ГБ", "4B — ~2.8 GB · 16 GB RAM recommended")])
         modelMenu.selectItem(at: min(selected, 1))
         mandatory.stringValue = t("Обязательные компоненты\nOpen WebUI • llama.cpp • Qwen3Guard (~0,5 ГБ)\nПоиск по PDF • OCR фотографий • локальные службы",
                                   "Required components\nOpen WebUI • llama.cpp • Qwen3Guard (~0.5 GB)\nPDF search • photo OCR • local services")
@@ -132,6 +134,10 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
                              "Available: \(freeGiB) GiB   /   Recommended: \(need) GiB")
         detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Прогресс — в этом окне. Системный пароль sudo может запрашиваться в Terminal.",
                                "Sizes are estimates including caches and temporary files. Progress appears here. Terminal may ask for the macOS administrator password.")
+        if selected == 1 && ramGiB < 16 {
+            detail.stringValue = t("Для Qwen3.5 4B рекомендуется 16 ГБ RAM. На 8 ГБ возможны зависания и медленные ответы. Лучше выбрать 2B.", "Qwen3.5 4B recommends 16 GB RAM. On 8 GB it may be slow or freeze. Consider 2B.")
+            detail.textColor = .systemOrange
+        } else { detail.textColor = .secondaryLabelColor }
         install.title = t("Установить", "Install")
         install.isEnabled = freeGiB >= need && !demo
         if demo { install.isEnabled = true }
@@ -142,6 +148,15 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func beginInstall() {
         if demo { return }
+        if modelMenu.indexOfSelectedItem == 1 && ramGiB < 16 {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = t("Рекомендуется 16 ГБ RAM для 4B", "16 GB RAM recommended for 4B")
+            alert.informativeText = t("На вашем Mac \(ramGiB) ГБ RAM. Модель 2B будет экономнее. Продолжить с 4B?", "Your Mac has \(ramGiB) GB RAM. The 2B model is lighter. Continue with 4B?")
+            alert.addButton(withTitle: t("Выбрать 2B", "Choose 2B"))
+            alert.addButton(withTitle: t("Всё равно установить 4B", "Install 4B anyway"))
+            if alert.runModal() == .alertFirstButtonReturn { modelMenu.selectItem(at: 0); refresh(); return }
+        }
         guard let resources = Bundle.main.resourceURL else { return }
         var apps = [String]()
         if thonny.state == .on { apps.append("thonny") }
