@@ -27,7 +27,17 @@ download() {
  local name="$1" url="$2" minimum="$3"
  if sudo test -s "$BASE/private/$name"; then return; fi
  echo "Скачивание $name"
- /usr/bin/curl --progress-bar --fail --location --retry 3 --proto '=https' --proto-redir '=https' -o "$TMP/$name" "$url"
+ if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then
+  printf '%s\t%s\n' "$name" "$TMP/$name" > "$TUTOR_PROGRESS_DIR/download"
+  if ! /usr/bin/curl --progress-bar --fail --location --retry 3 --proto '=https' --proto-redir '=https' -o "$TMP/$name" "$url" 2>"$TUTOR_PROGRESS_DIR/download.log"; then
+   cat "$TUTOR_PROGRESS_DIR/download.log" >&2
+   rm -f "$TUTOR_PROGRESS_DIR/download"
+   return 1
+  fi
+  rm -f "$TUTOR_PROGRESS_DIR/download"
+ else
+  /usr/bin/curl --progress-bar --fail --location --retry 3 --proto '=https' --proto-redir '=https' -o "$TMP/$name" "$url"
+ fi
  [[ $(/usr/bin/stat -f %z "$TMP/$name") -gt "$minimum" && $(/usr/bin/head -c 4 "$TMP/$name") == GGUF ]]
 }
 PROFILE="${TUTOR_PROFILE:-4B}"
@@ -90,7 +100,9 @@ URL=http://127.0.0.1:8765/
 if [[ "${TUTOR_EDITION:-legacy}" == openwebui ]]; then URL=http://127.0.0.1:8080/; fi
 /usr/bin/osacompile -o "$TMP/ИИ-репетитор.app" -e "do shell script \"/usr/bin/open -a Safari $URL\""
 if [[ -n "${TUTOR_APP_BUNDLE:-}" && -d "$TUTOR_APP_BUNDLE/Contents/MacOS" ]]; then
- sudo /usr/bin/ditto "$TUTOR_APP_BUNDLE" '/Applications/ИИ-репетитор.app'
+ if [[ "$TUTOR_APP_BUNDLE" != '/Applications/ИИ-репетитор.app' ]]; then
+  sudo /usr/bin/ditto "$TUTOR_APP_BUNDLE" '/Applications/ИИ-репетитор.app'
+ fi
 else
  sudo /usr/bin/ditto "$TMP/ИИ-репетитор.app" '/Applications/ИИ-репетитор.app'
 fi
