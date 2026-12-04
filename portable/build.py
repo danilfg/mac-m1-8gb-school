@@ -7,5 +7,9 @@ args=[sys.executable,"-m","PyInstaller","--noconfirm","--clean","--windowed","--
 args+=["--onedir"] if platform.system()=="Darwin" else ["--onefile"]
 for source,target in [("portable/compose.yml","portable"),("portable/Dockerfile","portable"),("portable/download_models.py","portable"),("tutor.py","."),("gateway.py","."),(".dockerignore",".")]:
     args+=["--add-data",source+":"+target]
+if platform.system()=="Windows":
+    for source in ("webui_start.py","windows_service.py"):
+        args+=["--add-data",source+":."]
+    args+=["--paths","portable"]
 args+=["portable/launcher.py"]
 subprocess.run(args,check=True)
