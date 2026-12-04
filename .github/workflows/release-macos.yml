@@ -1,0 +1,60 @@
+name: macOS release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - macos/**
+      - Install*.command
+      - gateway.py
+      - webui_start.py
+      - .github/workflows/release-macos.yml
+permissions:
+  contents: write
+concurrency:
+  group: studytutor-macos-release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate backend
+        run: |
+          python3 -m unittest discover -s tests -v
+          for script in Install*.command; do bash -n "$script"; done
+      - name: Build ARM64 application
+        run: bash macos/build.sh
+      - name: Capture actual installer
+        run: |
+          mkdir -p docs/screenshots-v04
+          dist/StudyTutor.app/Contents/MacOS/StudyTutor --screenshots "$PWD/docs/screenshots-v04"
+          test -s docs/screenshots-v04/01-installer-ru.png
+          test -s docs/screenshots-v04/02-installer-en.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS-arm64
+          path: |
+            dist/StudyTutor-macOS-arm64.zip
+            dist/SHA256SUMS.txt
+            docs/screenshots-v04/*.png
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=v0.4.0
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" dist/StudyTutor-macOS-arm64.zip dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$VERSION" dist/StudyTutor-macOS-arm64.zip dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "StudyTutor 0.4.0 — macOS ARM64" --notes "Русский / English. Native setup and launcher for Open WebUI. Ad-hoc signed, not notarized. Internet and administrator account required for installation. Local model runtime on M1 still requires verification." --prerelease
+          fi
+      - name: Publish installer screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots-v04/01-installer-ru.png docs/screenshots-v04/02-installer-en.png
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "docs: capture native bilingual installer"
+          git pull --rebase origin main
+          git push origin HEAD:main
