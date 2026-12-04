@@ -99,10 +99,11 @@ def register(root,python,log):
 
 def wait(url,seconds=300):
     deadline=time.monotonic()+seconds
+    last=None
     while time.monotonic()<deadline:
         try:return request(url,timeout=3)
-        except Exception:time.sleep(2)
-    raise RuntimeError("Local service unavailable: "+url)
+        except Exception as exc:last=exc;time.sleep(2)
+    raise RuntimeError("Local service unavailable: "+url+"; last error: "+str(last))
 
 def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=False,root=ROOT):
     if not admin():raise RuntimeError("Administrator approval is required.")
@@ -162,11 +163,24 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
         wait(URL+"health")
         account=request(URL+"api/v1/auths/signin",json.dumps({"email":email,"password":password}).encode(),timeout=20)
         if account.get("role")!="admin":raise RuntimeError("Parent login verification failed")
-    finally:
         if bootstrap.exists():
             bootstrap.unlink()
-            ps("Stop-ScheduledTask -TaskName 'StudyTutor-WebUI' -ErrorAction SilentlyContinue; Start-ScheduledTask -TaskName 'StudyTutor-WebUI'",log)
-    wait(URL+"health")
+            ps("$ErrorActionPreference='Stop'; Stop-ScheduledTask -TaskName 'StudyTutor-WebUI'; Start-Sleep -Seconds 2; Start-ScheduledTask -TaskName 'StudyTutor-WebUI'",log)
+        wait(URL+"health")
+        account=request(URL+"api/v1/auths/signin",json.dumps({"email":email,"password":password}).encode(),timeout=20)
+        if account.get("role")!="admin":raise RuntimeError("Parent login verification after restart failed")
+    except Exception:
+        # Keep the protected bootstrap file if the initial login never succeeded.
+        # Report diagnostics before stopping tasks; do not overwrite failure logs.
+        ps("Get-ScheduledTask -TaskName 'StudyTutor-*' | Select-Object TaskName,State; Get-ScheduledTask -TaskName 'StudyTutor-*' | Get-ScheduledTaskInfo | Select-Object TaskName,LastTaskResult,LastRunTime",log,allow=True)
+        for file in sorted(data.glob("*.log")):
+            log("--- "+file.name+" ---")
+            try:
+                for line in file.read_text(encoding="utf-8",errors="replace").splitlines()[-100:]:
+                    log(line.replace(password,"[redacted]") if password else line)
+            except OSError as exc:log(str(exc))
+        stop(log)
+        raise
     if smoke:
         registry=request("http://127.0.0.1:8765/v1/models")
         if not any(item.get("id")=="studytutor" for item in registry.get("data",[])):raise RuntimeError("Gateway model missing")
