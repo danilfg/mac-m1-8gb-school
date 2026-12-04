@@ -3,10 +3,11 @@ import os, json
 from pathlib import Path
 base=Path(__file__).resolve().parent
 data=base/"webui-data"
+language=(base/"language").read_text().strip() if (base/"language").exists() else "ru"
 settings={
  "HOME":str(data),"DATA_DIR":str(data),"HF_HOME":str(data/"hf"),
  "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","HF_HUB_DISABLE_TELEMETRY":"1","ANONYMIZED_TELEMETRY":"False",
- "WEBUI_AUTH":"True","ENABLE_SIGNUP":"False","DEFAULT_USER_ROLE":"pending","DEFAULT_LOCALE":"ru-RU",
+ "WEBUI_AUTH":"True","ENABLE_SIGNUP":"False","DEFAULT_USER_ROLE":"pending","DEFAULT_LOCALE":"en-US" if language=="en" else "ru-RU",
  "ENABLE_PERSISTENT_CONFIG":"False",
  "ENABLE_OLLAMA_API":"False","ENABLE_OPENAI_API":"True","OPENAI_API_BASE_URL":"http://127.0.0.1:8765/v1","OPENAI_API_KEY":"local",
  "ENABLE_DIRECT_CONNECTIONS":"False","ENABLE_WEB_SEARCH":"False","ENABLE_RAG_WEB_SEARCH":"False",
