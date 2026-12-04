@@ -92,6 +92,15 @@ jobs:
           for script in Install*.command; do bash -n "$script"; done
       - name: Build native ARM64 application
         run: bash macos/build.sh
+      - name: Capture actual native installer and progress window
+        run: |
+          dist/StudyTutor.app/Contents/MacOS/StudyTutor --screenshots "$PWD/docs/screenshots-v051"
+          test -s docs/screenshots-v051/03-installer-progress.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-screenshots
+          path: docs/screenshots-v051/*.png
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: macos-arm64
@@ -130,21 +139,25 @@ jobs:
         with:
           name: portable-screenshots
           path: docs/screenshots-v05
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-screenshots
+          path: docs/screenshots-v051
       - name: Publish preview release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd release && sha256sum StudyTutor-* > SHA256SUMS.txt)
-          if gh release view v0.5.0 >/dev/null 2>&1; then
-            gh release upload v0.5.0 release/* --clobber
+          if gh release view v0.5.1 >/dev/null 2>&1; then
+            gh release upload v0.5.1 release/* --clobber
           else
-            gh release create v0.5.0 release/* --target "$GITHUB_SHA" --prerelease --title "StudyTutor 0.5.0 — macOS, Windows, Linux" --notes "Native Apple Silicon edition and Docker-based CPU edition for Windows x64, Intel Mac and Linux x64. Russian/English. Docker must be installed separately on portable platforms. Installer builds and runtime dependencies checked in CI; full model inference and parental controls require device testing. Unsigned Windows/Linux binaries; macOS ad-hoc signed, not notarized."
+            gh release create v0.5.1 release/* --target "$GITHUB_SHA" --prerelease --title "StudyTutor 0.5.1 — macOS, Windows, Linux" --notes "Native Apple Silicon edition and Docker-based CPU edition for Windows x64, Intel Mac and Linux x64. Russian/English. Docker must be installed separately on portable platforms. Installer builds and runtime dependencies checked in CI; full model inference and parental controls require device testing. Unsigned Windows/Linux binaries; macOS ad-hoc signed, not notarized."
           fi
       - name: Publish portable wizard screenshots
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots-v05/*.png
+          git add docs/screenshots-v05/*.png docs/screenshots-v051/*.png
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "docs: capture bilingual portable installer"
           git pull --rebase origin main
