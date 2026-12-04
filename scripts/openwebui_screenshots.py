@@ -1,11 +1,31 @@
 """Capture the actual Open WebUI against the isolated demo gateway."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-import json
+import re
 
 out = Path("docs/screenshots-v04")
 out.mkdir(parents=True, exist_ok=True)
 base = "http://127.0.0.1:8080"
+
+def dismiss_release_notes(page):
+    # The first visit opens a blocking release-notes dialog. Close it like a user.
+    dialog = page.get_by_role("dialog", name=re.compile(r"Что нового|What's New|What’s New", re.I))
+    try:
+        dialog.wait_for(state="visible", timeout=8000)
+    except Exception:
+        if not dialog.is_visible():
+            return
+        raise
+    print("Release notes dialog detected", flush=True)
+    page.keyboard.press("Escape")
+    if dialog.is_visible():
+        close = dialog.get_by_role("button", name=re.compile(r"Закрыть|Close|Понятно|Got it|OK|Continue|Продолжить", re.I))
+        if close.count():
+            close.last.click()
+        else:
+            print("Dialog buttons:", dialog.get_by_role("button").all_inner_texts(), flush=True)
+            page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden(timeout=10000)
 
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
@@ -25,7 +45,8 @@ with sync_playwright() as p:
             assert models.ok, f"Model registry failed: {models.status} {models.text()}"
             registry = models.json()
             assert any(m["id"] == "studytutor" for m in registry.get("data", [])), f"Demo model not visible: {registry}"
-            page.wait_for_timeout(1000)
+            dismiss_release_notes(page)
+            page.wait_for_timeout(500)
             page.screenshot(path=str(out / filename), full_page=True, animations="disabled")
             if locale == "ru-RU":
                 field.click()
