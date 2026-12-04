@@ -1,0 +1,172 @@
+"""Native Windows installation. No Docker, WSL or hypervisor."""
+import ctypes, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
+from pathlib import Path
+
+ROOT=Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"StudyTutor"
+URL="http://127.0.0.1:8080/"
+TASKS=("StudyTutor-Gateway","StudyTutor-WebUI")
+LLAMA="https://github.com/ggml-org/llama.cpp/releases/download/b12142/llama-b12142-bin-win-cpu-x64.zip"
+LLAMA_SHA="93662f543833e6b2965305d92e4aba44166bb9cc9b76d55fff0d731508765c91"
+UV="https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-pc-windows-msvc.zip"
+OCR="https://github.com/tesseract-ocr/tesseract/releases/download/5.5.3/tesseract-ocr-w64-setup-5.5.3.20260724.exe"
+CREATE_NO_WINDOW=0x08000000
+
+def admin():
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+def elevate():
+    exe=sys.executable
+    args=subprocess.list2cmdline(["--setup"] if getattr(sys,"frozen",False) else [str(Path(sys.argv[0]).resolve()),"--setup"])
+    return ctypes.windll.shell32.ShellExecuteW(None,"runas",exe,args,None,1)>32
+
+def request(url, data=None, timeout=10):
+    # Local health and login must not use a system proxy.
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req=urllib.request.Request(url,data=data,headers={"Content-Type":"application/json"} if data else {})
+    with opener.open(req,timeout=timeout) as response:return json.load(response)
+
+def healthy():
+    try:return bool(request(URL+"health",timeout=1).get("status"))
+    except Exception:return False
+
+def run(args,log,env=None,allow=False):
+    proc=subprocess.Popen([str(x) for x in args],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",creationflags=CREATE_NO_WINDOW)
+    for line in proc.stdout: log(line.rstrip())
+    rc=proc.wait()
+    if rc and not allow:raise RuntimeError(f"{Path(str(args[0])).name}: exit {rc}")
+    return rc
+
+def ps(script,log,allow=False):
+    import base64
+    encoded=base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    return run(["powershell.exe","-NoProfile","-NonInteractive","-EncodedCommand",encoded],log,allow=allow)
+
+def quote(s):return "'"+str(s).replace("'","''")+"'"
+
+def download(url,dest,log,progress,sha=None,minimum=1):
+    dest=Path(dest);dest.parent.mkdir(parents=True,exist_ok=True)
+    def valid(p):
+        if not p.is_file() or p.stat().st_size<minimum:return False
+        if p.suffix==".gguf":
+            with p.open("rb") as f:
+                if f.read(4)!=b"GGUF":return False
+        if sha:
+            with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()==sha
+        return True
+    if valid(dest):log("Cached: "+dest.name);return
+    temp=dest.with_name(dest.name+".part")
+    with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"StudyTutor/0.6"}),timeout=60) as response,temp.open("wb") as file:
+        total=int(response.headers.get("Content-Length","0"));count=0;last=0
+        while chunk:=response.read(1024*1024):
+            file.write(chunk);count+=len(chunk)
+            if count-last>=8*1024*1024:
+                progress(dest.name,count,total);last=count
+        if total and count!=total:raise RuntimeError("Incomplete download: "+dest.name)
+    if dest.suffix==".gguf":
+        with temp.open("rb") as f:
+            if f.read(4)!=b"GGUF":raise RuntimeError("Invalid GGUF")
+    if not valid(temp):raise RuntimeError("Invalid download: "+dest.name)
+    temp.replace(dest)
+    progress(dest.name,count,total)
+
+def unpack(archive,target):
+    target.mkdir(parents=True,exist_ok=True)
+    with zipfile.ZipFile(archive) as z:
+        for item in z.infolist():
+            if not (target/item.filename).resolve().is_relative_to(target.resolve()):raise RuntimeError("Invalid archive")
+        z.extractall(target)
+
+def acl(path,log,private=False):
+    # Locale-independent SIDs; no ordinary-user write access. Service account is LocalService.
+    path.mkdir(parents=True,exist_ok=True)
+    if path.is_symlink() or getattr(path.stat(),"st_file_attributes",0)&0x400:raise RuntimeError("Reparse point not allowed")
+    args=["icacls",path,"/inheritance:r","/grant:r","*S-1-5-18:(OI)(CI)F","*S-1-5-32-544:(OI)(CI)F","*S-1-5-19:(OI)(CI)"+("M" if private else "RX")]
+    if not private:args+=["*S-1-5-32-545:(OI)(CI)RX"]
+    else:args+=["/remove:g","*S-1-5-32-545","*S-1-5-11","*S-1-1-0"]
+    run(args,log)
+
+def stop(log):
+    for name in TASKS:ps("Stop-ScheduledTask -TaskName "+quote(name)+" -ErrorAction SilentlyContinue",log,allow=True)
+
+def register(root,python,log):
+    # Scheduled tasks run with restricted LocalService, not SYSTEM or an admin.
+    for name,script in zip(TASKS,("gateway.py","webui_start.py")):
+        argument='-u "'+str(root/"windows_service.py")+'" '+script
+        code="$ErrorActionPreference='Stop'; $a=New-ScheduledTaskAction -Execute "+quote(python)+" -Argument "+quote(argument)+" -WorkingDirectory "+quote(root)+"; $p=New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount -RunLevel Limited; $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; $t=New-ScheduledTaskTrigger -AtStartup; Register-ScheduledTask -TaskName "+quote(name)+" -Action $a -Principal $p -Settings $s -Trigger $t -Force | Out-Null; Start-ScheduledTask -TaskName "+quote(name)
+        ps(code,log)
+
+def wait(url,seconds=300):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        try:return request(url,timeout=3)
+        except Exception:time.sleep(2)
+    raise RuntimeError("Local service unavailable: "+url)
+
+def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=False,root=ROOT):
+    if not admin():raise RuntimeError("Administrator approval is required.")
+    if profile not in ("2B","4B") or lang not in ("ru","en"):raise ValueError("Invalid selection")
+    root=Path(root);acl(root,log)
+    private=root/"private";data=root/"webui-data";cache=root/"downloads"
+    for folder in (private,data,cache):acl(folder,log,True)
+    if not smoke:stop(log)
+    stage(1,"Python / llama.cpp / OCR")
+    for name in ("tutor.py","gateway.py","webui_start.py","windows_service.py"):shutil.copy2(base/name,root/name)
+    uvdir=root/"uv";uvexe=uvdir/"uv.exe"
+    if not uvexe.exists():
+        archive=cache/"uv.zip";download(UV,archive,log,progress);unpack(archive,uvdir)
+        if not uvexe.exists():shutil.copy2(next(uvdir.rglob("uv.exe")),uvexe)
+    env=os.environ.copy();env.update(UV_PYTHON_INSTALL_DIR=str(root/"python"),UV_CACHE_DIR=str(cache/"uv-cache"),UV_LINK_MODE="copy",UV_NO_CONFIG="1")
+    venv=root/"webui-venv";python=venv/"Scripts"/"python.exe"
+    if not python.exists():run([uvexe,"venv","--python","3.12","--managed-python",venv],log,env)
+    stage(2,"Open WebUI")
+    run([uvexe,"pip","install","--python",python,"open-webui==0.13.5"],log,env)
+    binaries=root/"llama";llama=binaries/"llama-cli.exe"
+    if not llama.exists():
+        archive=cache/"llama.zip";download(LLAMA,archive,log,progress,LLAMA_SHA);unpack(archive,binaries)
+        found=next(binaries.rglob("llama-cli.exe"))
+        if found.parent!=binaries:
+            for file in found.parent.iterdir():
+                if file.is_file():shutil.copy2(file,binaries/file.name)
+    run([llama,"--version"],log)
+    ocrdir=root/"ocr";ocr=ocrdir/"tesseract.exe"
+    if not ocr.exists():
+        archive=cache/"tesseract.exe";download(OCR,archive,log,progress)
+        # NSIS silent installation; /D must be the final argument.
+        run([archive,"/S","/D="+str(ocrdir)],log)
+    for language in ("rus","eng"):
+        dest=ocrdir/"tessdata"/(language+".traineddata")
+        download("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/"+language+".traineddata",dest,log,progress)
+    run([ocr,"--list-langs"],log)
+    run([python,"-c","import open_webui,torch; print('Open WebUI / torch OK')"],log)
+    if smoke:return
+    stage(3,"Qwen / Qwen3Guard")
+    model="qwen-"+profile+".gguf"
+    download("https://huggingface.co/unsloth/Qwen3.5-"+profile+"-GGUF/resolve/main/Qwen3.5-"+profile+"-Q4_K_M.gguf",private/model,log,progress,minimum=1000000000 if profile=="2B" else 2500000000)
+    download("https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf",private/"guard.gguf",log,progress,minimum=400000000)
+    (root/"model-name").write_text(model,encoding="utf-8")
+    (root/"language").write_text(lang,encoding="utf-8")
+    stage(4,"PDF / local account")
+    env.update(HF_HOME=str(data/"hf"),HOME=str(data),HF_HUB_DISABLE_TELEMETRY="1")
+    run([python,"-c",'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu")'],log,env)
+    bootstrap=data/"bootstrap.json"
+    if not (data/"webui.db").exists():
+        bootstrap.write_text(json.dumps({"WEBUI_ADMIN_EMAIL":email,"WEBUI_ADMIN_PASSWORD":password}),encoding="utf-8")
+    stage(5,"Local services")
+    register(root,python,log)
+    try:
+        wait("http://127.0.0.1:8765/health")
+        wait(URL+"health")
+        account=request(URL+"api/v1/auths/signin",json.dumps({"email":email,"password":password}).encode(),timeout=20)
+        if account.get("role")!="admin":raise RuntimeError("Parent login verification failed")
+    finally:
+        if bootstrap.exists():
+            bootstrap.unlink()
+            ps("Stop-ScheduledTask -TaskName 'StudyTutor-WebUI' -ErrorAction SilentlyContinue; Start-ScheduledTask -TaskName 'StudyTutor-WebUI'",log)
+    wait(URL+"health")
+    (root/"installed").touch()
+    # Public shortcut opens only the moderated UI, no privileged launcher.
+    desktop=Path(os.environ.get("PUBLIC",r"C:\Users\Public"))/"Desktop"
+    if desktop.is_dir():(desktop/"StudyTutor.url").write_text("[InternetShortcut]\nURL="+URL+"\n",encoding="ascii")
+    for chosen,name,link in [(extras[0],"Thonny","https://thonny.org/"),(extras[1],"VS Code","https://code.visualstudio.com/")]:
+        if chosen:log(name+": "+link)
+    stage(6,"Ready")
