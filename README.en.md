@@ -1,4 +1,4 @@
-# StudyTutor — Open WebUI Edition (0.5.0)
+# StudyTutor — Open WebUI Edition (0.6.0)
 
 [Русский](README.md) · [English](README.en.md) · [Download for Apple Silicon](https://github.com/danilfg/mac-m1-8gb-school/releases)
 
@@ -6,27 +6,29 @@ A local school and coding assistant for MacBook Air M1 / 8 GB. Uses original Ope
 
 **Experimental prerelease.** Not a certified parental-control product. The complete model installation, inference and access restrictions must be verified on the child's Mac before use.
 
-## Cross-platform edition 0.5.0
+## Native installation — 0.6.0 preview
 
-| Platform | Release asset | Recommended RAM |
+| Platform | Installer | Status |
 |---|---|---|
-| macOS Apple Silicon | `StudyTutor-macOS-arm64.zip` | 8 GB+ |
-| macOS Intel x64 | `StudyTutor-macOS-x64.zip` | 16 GB+ |
-| Windows x64 | `StudyTutor-Windows-x64.exe` | 16 GB+ |
-| Linux x64 (Ubuntu 24.04 or compatible) | `StudyTutor-Linux-x64.tar.gz` | 16 GB+ |
+| macOS Apple Silicon | `StudyTutor-macOS-arm64.zip` | Native build |
+| Windows 10/11 x64 | `StudyTutor-Windows-x64.exe` | Native build; release gated by integration test |
+| Intel Mac | — | Not supported yet: Open WebUI / PyTorch dependency conflict |
+| Linux | — | Native installer not ready |
+| Windows ARM | — | Not supported yet |
 
-[Releases](https://github.com/danilfg/mac-m1-8gb-school/releases) · [Universal build](https://github.com/danilfg/mac-m1-8gb-school/actions/workflows/release-universal.yml)
+[Releases](https://github.com/danilfg/mac-m1-8gb-school/releases) · [Native build](https://github.com/danilfg/mac-m1-8gb-school/actions/workflows/release-universal.yml)
 
-Release 0.5.0 is published after successful build checks. Apple Silicon retains the native non-Docker setup. Other platforms use CPU inference in Docker (no CUDA/Vulkan yet); 8 GB is experimental. Windows ARM is not supported yet.
+No Docker, WSL or BIOS virtualization changes are required. The old container-based 0.5.0 edition is unsupported; previous releases remain historical archives. Preserve existing data before migration; container data migration is not automatic.
 
-1. Install and start [Docker Desktop](https://docs.docker.com/get-docker/) (Windows / Intel Mac), or Docker Engine with Compose (Linux). Windows requires Linux containers, usually WSL 2.
-2. Download the matching 0.5.0 release asset once published; verify its SHA256. Run the EXE, extracted Mac app or Linux binary. Builds are not commercially signed or notarized.
-3. Choose language and model (2B for low memory, 4B for 16+ GB). Allow 30/32 GiB free disk space, plus 1 GiB for optional VS Code. Docker storage must have sufficient space.
-4. Enter a local parent email and password of at least 12 characters. Click Install / update. The wizard builds the gateway, downloads Open WebUI and weights, starts services and verifies the administrator login. Bootstrap credentials are cleared from container configuration after verification. Thonny / VS Code selections show links for separate installation.
-5. Create a separate non-admin student account and verify restrictions. Only the parent should have Docker access. Do not expose ports or grant the child Docker group membership.
-6. Subsequent app launches open the chat if services are running. Use `--setup` to reopen the wizard. A student can use a shortcut to http://127.0.0.1:8080/ while the parent's Docker service is running.
+### Windows
 
-For diagnostics use `docker ps` and `docker logs --tail 100 studytutor-gateway-1` or `studytutor-webui-1`. With a repository checkout use `docker compose -f portable/compose.yml ps`. Do not delete volumes if you want to retain chats and weights.
+1. Open the EXE once version 0.6.0 is published. Approve Windows administrator access. The executable is not commercially signed; verify its SHA256 and origin.
+2. Select language and model. Choose 2B on 8 GB RAM; 4B recommends 16 GB, and the wizard warns if memory is insufficient. Allow 20/22 GiB free disk space plus 1 GiB for optional VS Code.
+3. Enter a local parent email and a separate password of at least 12 characters. Click Install. The wizard downloads required dependencies and models, displays progress and verifies services. Optional IDEs use winget where possible or open the official website.
+4. Once ready, open the desktop shortcut and create a separate non-admin student. Verify restrictions. Scheduled tasks start the local services at boot under a restricted service account.
+5. Retry failed installations without deleting cached weights or installed packages. No manual commands are needed for the normal installation path.
+
+Intel Mac and Linux will not be released until native installation is verified.
 
 ## Install — native Apple Silicon app
 
@@ -34,7 +36,7 @@ For diagnostics use `docker ps` and `docker logs --tail 100 studytutor-gateway-1
 2. Open StudyTutor.app from the parent's macOS administrator account.
 3. Select English in the language picker (Russian is the default).
 4. Select the lightweight 2B model or the higher-quality 4B model, plus optional Thonny / VS Code.
-5. Check available disk space and click Install. The Terminal shows downloads and prompts for administrator credentials; do not run the whole installer as root.
+5. Check available disk space and click Install. Progress is shown in the wizard. Terminal may request system credentials or Homebrew confirmation; no manual commands are required for normal setup.
 6. Once installed, sign in to Open WebUI using the local parent credentials created during setup.
 
 ![Native English installer](docs/screenshots-v04/02-installer-en.png)
@@ -53,7 +55,7 @@ cd mac-m1-8gb-school
 bash Install.command
 ```
 
-## 0.5.1 — native installation progress
+## 0.6.0 — native installation progress
 
 The Apple Silicon wizard shows five installation stages, actual downloaded model bytes and a percentage when curl reports a total. Other dependencies use an activity indicator. Terminal remains available for system sudo requests, Homebrew confirmations and diagnostics. Local parent credentials use dialogs and invalid entries are retried instead of aborting setup. A retry reuses downloaded weights and installed packages. The new screenshot is published by the release workflow after CI succeeds.
 
