@@ -238,9 +238,6 @@ class Wizard:
         finally:self.events.put(("done",ok))
 
 if __name__=="__main__":
-    if "--native-smoke" in sys.argv and IS_WIN:
-        windows_native.install(BASE,"2B","en","parent@example.invalid","SmokeTest-Local-2026!",(False,False),print,lambda n,s:print(n,s),lambda *a:print(*a),smoke=True,root=windows_native.ROOT.with_name("StudyTutorNativeSmoke"))
-        sys.exit(0)
     if "--self-test" in sys.argv:
         resources=(BASE/"tutor.py",BASE/"gateway.py",BASE/"webui_start.py",BASE/"windows_service.py") if IS_WIN else (COMPOSE, BASE/"portable"/"Dockerfile", BASE/"portable"/"download_models.py", BASE/"tutor.py", BASE/"gateway.py", BASE/".dockerignore")
         for path in resources:
