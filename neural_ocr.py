@@ -47,6 +47,7 @@ def fixture(path, text):
 
 def self_test():
     import tempfile
+    os.environ["STUDYTUTOR_OCR_TEST_TRACE"]="1"
     with tempfile.TemporaryDirectory() as work:
         for index,text in enumerate(("Математика 42","English 42")):
             path=Path(work)/f"test-{index}.png"
@@ -69,58 +70,65 @@ def recognize(path):
         image = ImageOps.exif_transpose(source).convert("RGB")
         image.thumbnail((2200,2200))
         pixels = np.asarray(image)[:,:,::-1].copy()
-    results=[]
-    for lang, name in ((LangRec.CYRILLIC,"ocr-ru.onnx"),(LangRec.EN,"ocr-en.onnx")):
-        engine = RapidOCR(params={
+    # Detect and orient each region once, then recognize identical crops in both
+    # languages. Independently detected regions cannot be safely zipped or merged.
+    from rapidocr.ch_ppocr_rec import TextRecInput
+    def engine_for(lang,name):
+        return RapidOCR(params={
             "Global.log_level":"error", "Global.text_score":0.0, "Det.box_thresh":0.3, "Det.unclip_ratio":2.0,
             "Det.model_path":str(MODELS/"ocr-det.onnx"),"Det.engine_type":EngineType.ONNXRUNTIME,"Det.lang_type":LangDet.CH,"Det.ocr_version":OCRVersion.PPOCRV5,"Det.model_type":ModelType.MOBILE,
             "Cls.model_path":str(MODELS/"ocr-cls.onnx"),"Cls.engine_type":EngineType.ONNXRUNTIME,"Cls.lang_type":LangCls.CH,"Cls.ocr_version":OCRVersion.PPOCRV4,"Cls.model_type":ModelType.MOBILE,
             "Rec.model_path":str(MODELS/name),"Rec.engine_type":EngineType.ONNXRUNTIME,"Rec.lang_type":lang,"Rec.ocr_version":OCRVersion.PPOCRV5,"Rec.model_type":ModelType.MOBILE,
             "EngineConfig.onnxruntime.intra_op_num_threads":2,"EngineConfig.onnxruntime.inter_op_num_threads":1})
-        out=engine(pixels)
-        rows=[]
-        if getattr(out,"boxes",None) is not None and getattr(out,"txts",None) is not None:
-            for box,text,score in zip(out.boxes,out.txts,out.scores):
-                x0,y0=np.min(box,axis=0);x1,y1=np.max(box,axis=0)
-                rows.append(((float(x0),float(y0),float(x1),float(y1)),text,float(score)))
-        results.append(rows)
-        del engine
-    return merge_rows(*results)
+    ru=engine_for(LangRec.CYRILLIC,"ocr-ru.onnx")
+    image,record=ru.preprocess_img(pixels)
+    from rapidocr.main import RapidOCRError
+    try:
+        crops,det=ru.detect_and_crop(image,record)
+        crops,_=ru.cls_and_rotate(crops)
+    except RapidOCRError:
+        return ""
+    if not crops:return ""
+    ru_out=ru._load_rec_model()(TextRecInput(img=crops,return_word_box=False))
+    del ru
+    en=engine_for(LangRec.EN,"ocr-en.onnx")
+    en_out=en._load_rec_model()(TextRecInput(img=crops,return_word_box=False))
+    del en
+    rows=[]
+    for box,s,p,t,q in zip(det.boxes,ru_out.txts,ru_out.scores,en_out.txts,en_out.scores):
+        x0,y0=np.min(box,axis=0);x1,y1=np.max(box,axis=0)
+        text,score=choose_reading(s,float(p),t,float(q))
+        rows.append(((float(x0),float(y0),float(x1),float(y1)),text,score))
+    if os.environ.get("STUDYTUTOR_OCR_TEST_TRACE")=="1":
+        print("OCR candidates:",repr(list(zip(ru_out.txts,ru_out.scores,en_out.txts,en_out.scores))),file=sys.stderr,flush=True)
+    return format_rows(rows)
 
 
-def merge_rows(a,b):
-    # Match geometric regions, not list indexes: an empty result in one language
-    # must not erase a number or other region recognized in the other language.
-    def overlap(a,b):
-        x0,y0,x1,y1=a;u0,v0,u1,v1=b
-        intersection=max(0,min(x1,u1)-max(x0,u0))*max(0,min(y1,v1)-max(y0,v0))
-        smaller=min((x1-x0)*(y1-y0),(u1-u0)*(v1-v0))
-        return intersection/smaller if smaller>0 else 0
-    def choose(x,y):
-        _,s,p=x;_,t,q=y
-        sn="".join(s.casefold().split());tn="".join(t.casefold().split())
-        # Preserve a longer reading when the other is a strict substring,
-        # provided its confidence is not substantially lower.
-        if sn and sn!=tn and sn in tn and q>=0.45 and q>=p-0.25:return y
-        if tn and sn!=tn and tn in sn and p>=0.45 and p>=q-0.25:return x
-        # A confidently read numeric suffix must not disappear merely because
-        # another recognizer returns a shorter, higher-confidence reading.
-        if p>=0.45 and re.search(r"\d",s) and not re.search(r"\d",t) and p>=q-0.15:return x
-        if q>=0.45 and re.search(r"\d",t) and not re.search(r"\d",s) and q>=p-0.15:return y
-        return max((x,y),key=lambda row:row[2])
-    used=set()
-    merged=[]
-    for row in a:
-        matches=[(overlap(row[0],other[0]),i) for i,other in enumerate(b) if i not in used]
-        score,index=max(matches,default=(0,-1))
-        if score>=0.65:
-            used.add(index);merged.append(choose(row,b[index]))
-        else:merged.append(row)
-    merged.extend(row for i,row in enumerate(b) if i not in used)
-    merged=[row for row in merged if row[2]>=0.45 and row[1].strip()]
-    # Group neighboring boxes on the same baseline, then order left to right.
+def choose_reading(s,p,t,q):
+    s,t=s.strip(),t.strip()
+    if not s:return t,q
+    if not t:return s,p
+    # A Cyrillic reading with adequate confidence is preferred over a Latin
+    # approximation of the same region; a real English region has no such
+    # Cyrillic reading or the English confidence wins by a substantial margin.
+    cyr=len(re.findall(r"[\u0400-\u052f]",s))
+    letters=sum(ch.isalpha() for ch in s)
+    if cyr>=2 and cyr>=letters*0.6 and p>=0.45 and p>=q-0.25:
+        # Keep a numeric suffix confidently recognized by the other model.
+        suffix=re.search(r"(?<!\d)(\d+(?:[.,]\d+)?(?:\s+\d+(?:[.,]\d+)?)*)$",t)
+        if suffix and q>=0.45 and not re.search(r"\d",s):
+            return s+" "+suffix[1],p
+        return s,p
+    sn="".join(s.casefold().split());tn="".join(t.casefold().split())
+    if sn!=tn and sn in tn and q>=0.45 and q>=p-0.25:return t,q
+    if sn!=tn and tn in sn and p>=0.45 and p>=q-0.25:return s,p
+    return (s,p) if p>=q else (t,q)
+
+
+def format_rows(rows):
     lines=[]
-    for box,text,score in sorted(merged,key=lambda row:(row[0][1]+row[0][3])/2):
+    for box,text,score in sorted(rows,key=lambda row:(row[0][1]+row[0][3])/2):
+        if score<0.45 or not text.strip():continue
         center=(box[1]+box[3])/2;height=box[3]-box[1]
         if lines and abs(center-lines[-1][0])<=0.6*max(height,lines[-1][1]):
             lines[-1][2].append((box[0],text))
