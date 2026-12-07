@@ -54,7 +54,7 @@ def self_test():
             fixture(path,text)
             got=recognize(path)
             print("OCR:",got,flush=True)
-            if " ".join(text.casefold().split()) not in " ".join(got.casefold().split()):
+            if " ".join(text.casefold().split()) != " ".join(got.casefold().split()):
                 raise RuntimeError("Neural OCR test failed: "+text)
 
 
@@ -120,6 +120,13 @@ def choose_reading(s,p,t,q):
             return s+" "+suffix[1],p
         return s,p
     sn="".join(s.casefold().split());tn="".join(t.casefold().split())
+    # A longer candidate is not necessarily more accurate. In particular,
+    # preserve a very confident numeric reading rather than adding spurious
+    # letters from the other recognizer (e.g. "42" versus "a 42").
+    def numeric(value):
+        return re.fullmatch(r"[+-]?\d+(?:[.,]\d+)*",value) is not None
+    if numeric(sn) and sn in tn and any(ch.isalpha() for ch in t) and p>=0.95 and p-q>=0.12:return s,p
+    if numeric(tn) and tn in sn and any(ch.isalpha() for ch in s) and q>=0.95 and q-p>=0.12:return t,q
     if sn!=tn and sn in tn and q>=0.45 and q>=p-0.25:return t,q
     if sn!=tn and tn in sn and p>=0.45 and p>=q-0.25:return s,p
     return (s,p) if p>=q else (t,q)
@@ -129,6 +136,9 @@ def format_rows(rows):
     lines=[]
     for box,text,score in sorted(rows,key=lambda row:(row[0][1]+row[0][3])/2):
         if score<0.45 or not text.strip():continue
+        # Isolated punctuation requires stronger evidence than a word or number.
+        # Preserve confidently recognized mathematical operators and punctuation.
+        if len(text.strip())==1 and not text.strip().isalnum() and score<0.65:continue
         center=(box[1]+box[3])/2;height=box[3]-box[1]
         if lines and abs(center-lines[-1][0])<=0.6*max(height,lines[-1][1]):
             lines[-1][2].append((box[0],text))
