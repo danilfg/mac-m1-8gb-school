@@ -32,6 +32,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var progressDir: URL?
     var progressTimer: Timer?
     var running = false
+    var installerProcess: Process?
     var installSucceeded = false
     var demo = false
     var screenshotFolder: String? = nil
@@ -46,7 +47,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.6.1" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.6.2" {
             let check = Process()
             check.executableURL = URL(fileURLWithPath: "/usr/bin/dsmemberutil")
             check.arguments = ["checkmembership", "-U", NSUserName(), "-G", "admin"]
@@ -60,7 +61,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch {}
             if isAdmin {
                 let alert = NSAlert()
-                alert.messageText = "StudyTutor 0.6.1"
+                alert.messageText = "StudyTutor 0.6.2"
                 alert.informativeText = "Открыть учебный чат или проверить обновления? / Open chat or check for updates?"
                 alert.addButton(withTitle: "Открыть чат / Open chat")
                 alert.addButton(withTitle: "Обновить / Update")
@@ -69,7 +70,15 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let response = alert.runModal()
                 if response == .alertSecondButtonReturn {
                     if let resource = Bundle.main.resourceURL?.appendingPathComponent("Update.command") {
-                        NSWorkspace.shared.open(resource)
+                        let updater = Process()
+                        updater.executableURL = URL(fileURLWithPath: "/bin/bash")
+                        updater.arguments = [resource.path]
+                        updater.standardInput = FileHandle.nullDevice
+                        updater.standardOutput = FileHandle.nullDevice
+                        updater.standardError = FileHandle.nullDevice
+                        do { try updater.run() } catch {
+                            let errorAlert = NSAlert(); errorAlert.messageText = "Не удалось запустить обновление / Unable to start update"; errorAlert.runModal()
+                        }
                     }
                     NSApp.terminate(nil); return
                 }
@@ -129,7 +138,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.6.1 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.6.2 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -178,8 +187,8 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let need = (is4B ? 22 : 20) + (vscode.state == .on ? 1 : 0)
         disk.stringValue = t("Свободно: \(freeGiB) ГиБ   /   Рекомендуется: \(need) ГиБ",
                              "Available: \(freeGiB) GiB   /   Recommended: \(need) GiB")
-        detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Прогресс — в этом окне. Системный пароль sudo может запрашиваться в Terminal.",
-                               "Sizes are estimates including caches and temporary files. Progress appears here. Terminal may ask for the macOS administrator password.")
+        detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Прогресс — в этом окне. macOS покажет стандартное окно подтверждения администратора.",
+                               "Sizes are estimates including caches and temporary files. Progress appears here. macOS will show its standard administrator authorization dialog.")
         if existing {
             disk.stringValue = t("Свободно: \(freeGiB) ГиБ • проверка компонентов перед обновлением", "Available: \(freeGiB) GiB • checking installed components before update")
             detail.stringValue = t("Обнаружена предыдущая установка. Точный запас и версии будут проверены после системного пароля.", "Previous installation detected. Additional space and versions are checked after administrator approval.")
@@ -214,20 +223,29 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let index = modelMenu.indexOfSelectedItem
         let profile = existing && index == 0 ? "AUTO" : (index == (existing ? 2 : 1) ? "4B" : "2B")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("StudyTutor-\(UUID().uuidString)", isDirectory: true)
-        let path = dir.appendingPathComponent("Install.command")
-        let command = "TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_ADVANCED=\(advanced.state == .on ? 1 : 0) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path))"
-        // Only stage names and download counters are reported, never terminal input or credentials.
-        let resultFile = quote(dir.appendingPathComponent("exit").path)
-        let script = "#!/bin/bash\numask 077\nresult=" + resultFile + "\nfinish() { rc=$?; printf '%s\\n' \"$rc\" > \"$result.tmp\"; mv -f \"$result.tmp\" \"$result\"; }\ntrap finish EXIT\ntrap 'exit 130' INT\ntrap 'exit 143' TERM HUP\n" +
-            command + "\nexit $?\n"
+        let command = "umask 022; TUTOR_GUI_AUTHORIZED=1 TUTOR_INSTALL_USER=\(quote(NSUserName())) HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_ADVANCED=\(advanced.state == .on ? 1 : 0) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path)) </dev/null > \(quote(dir.appendingPathComponent("install.log").path)) 2>&1"
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            try script.write(to: path, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path.path)
             progressDir = dir
             running = true; installSucceeded = false
             showProgress()
-            if !NSWorkspace.shared.open(path) { throw NSError(domain: "StudyTutor", code: 1) }
+            stageText.stringValue = t("Подтвердите установку в системном окне macOS", "Approve installation in the macOS authorization dialog")
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", "on run argv", "-e", "do shell script (item 1 of argv) with administrator privileges", "-e", "end run", command]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            installerProcess = process
+            process.terminationHandler = { [weak self] task in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    try? String(task.terminationStatus).write(to: dir.appendingPathComponent("exit"), atomically: true, encoding: .utf8)
+                    self.updateProgress()
+                    self.installerProcess = nil
+                }
+            }
+            try process.run()
             progressTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.updateProgress() }
         } catch {
             running = false
@@ -247,7 +265,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let title = NSTextField(labelWithString: t("Установка StudyTutor", "Installing StudyTutor"))
         title.font = .systemFont(ofSize: 26, weight: .bold); add(title, 540, 38)
-        let info = NSTextField(wrappingLabelWithString: t("Прогресс показывает завершённые этапы, а не расчёт времени. Terminal может запросить системный пароль или подтверждение.", "Progress tracks completed stages, not time estimates. Terminal may ask for the system password or confirmation."))
+        let info = NSTextField(wrappingLabelWithString: t("Прогресс показывает завершённые этапы, а не расчёт времени. При необходимости macOS покажет стандартное окно авторизации.", "Progress tracks completed stages, not time estimates. macOS may show its standard authorization dialog."))
         info.textColor = .secondaryLabelColor; info.font = .systemFont(ofSize: 14); add(info, 465, 65)
         stageText.font = .systemFont(ofSize: 18, weight: .semibold)
         stageText.stringValue = t("Подготовка установки…", "Preparing installation…"); add(stageText, 399, 46)
@@ -284,10 +302,14 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } else {
                 downloadBar.doubleValue = 0
                 stageText.stringValue = t("Установка остановлена (код \(rc))", "Installation stopped (code \(rc))")
-                downloadText.stringValue = t("Посмотрите сообщение в Terminal и повторите установку. Скачанные компоненты сохраняются.", "Review the Terminal error and retry. Downloaded components are retained.")
+                downloadText.stringValue = t("Проверьте доступ к интернету и права администратора. Скачанные компоненты сохраняются. Повторите установку.", "Check your internet connection and administrator access, then retry. Downloaded components are retained.")
             }
             progressAction.title = installSucceeded ? t("Открыть чат", "Open chat") : t("Повторить", "Retry")
             progressAction.isEnabled = true
+            if rc != 0, let log = read("install.log") {
+                let lines = log.split(separator: "\n").suffix(10).joined(separator: "\n")
+                inventoryText.string = lines
+            }
             try? FileManager.default.removeItem(at: dir); progressDir = nil
             return
         }

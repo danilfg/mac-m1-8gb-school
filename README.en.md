@@ -1,4 +1,4 @@
-# StudyTutor — Open WebUI Edition (0.6.1)
+# StudyTutor — Open WebUI Edition (0.6.2)
 
 [Русский](README.md) · [English](README.en.md) · [Download for Apple Silicon](https://github.com/danilfg/mac-m1-8gb-school/releases)
 
@@ -6,25 +6,25 @@ A local school and coding assistant for MacBook Air M1 / 8 GB. Uses original Ope
 
 **Experimental prerelease.** Not a certified parental-control product. The complete model installation, inference and access restrictions must be verified on the child's Mac before use.
 
-## Native installation — 0.6.1 preview
+## Native installation — 0.6.2 preview
 
 | Platform | Installer | Status |
 |---|---|---|
-| macOS Apple Silicon | `StudyTutor-v0.6.1-macOS-arm64.zip` | Native build |
-| Windows 10/11 x64 | `StudyTutor-v0.6.1-Windows-x64.exe` | Native build; CI integration test passed |
+| macOS Apple Silicon | `StudyTutor-v0.6.2-macOS-arm64.zip` | Native build |
+| Windows 10/11 x64 | `StudyTutor-v0.6.2-Windows-x64.exe` | Native build; CI integration test passed |
 | Intel Mac | — | Not supported yet: Open WebUI / PyTorch dependency conflict |
 | Linux | — | Native installer not ready |
 | Windows ARM64 | — | Planned; native build not ready |
 
 [Releases](https://github.com/danilfg/mac-m1-8gb-school/releases) · [Native build](https://github.com/danilfg/mac-m1-8gb-school/actions/workflows/release-universal.yml)
 
-[Published 0.6.1 release for both platforms](https://github.com/danilfg/mac-m1-8gb-school/releases/tag/v0.6.1). Each version has one shared release with versioned installer filenames. Platforms publish assets independently into that release; Windows failures do not block macOS. Full installation and real inference on physical devices remain unverified.
+[Published 0.6.2 release for both platforms](https://github.com/danilfg/mac-m1-8gb-school/releases/tag/v0.6.2). Each version has one shared release with versioned installer filenames. Platforms publish assets independently into that release; Windows failures do not block macOS. Full installation and real inference on physical devices remain unverified.
 
 No Docker, WSL or BIOS virtualization changes are required. The old container-based 0.5.0 edition is unsupported; previous releases remain historical archives. Preserve existing data before migration; container data migration is not automatic.
 
 ### Windows
 
-1. Open the EXE once version 0.6.1 is published. Approve Windows administrator access. The executable is not commercially signed; verify its SHA256 and origin.
+1. Open the EXE once version 0.6.2 is published. Approve Windows administrator access. The executable is not commercially signed; verify its SHA256 and origin.
 2. Select language and model. Choose 2B on 8 GB RAM; 4B recommends 16 GB, and the wizard warns if memory is insufficient. Allow 20/22 GiB free disk space plus 1 GiB for optional VS Code.
 3. Enter a local parent email and a separate password of at least 12 characters. Click Install. The wizard downloads required dependencies and models, displays progress and verifies services. Optional IDEs use winget where possible or open the official website.
 4. Once ready, open the desktop shortcut and create a separate non-admin student. Verify restrictions. Scheduled tasks start the local services at boot under a restricted service account.
@@ -34,7 +34,7 @@ Intel Mac and Linux will not be released until native installation is verified.
 
 ## Install — native Apple Silicon app
 
-1. Download StudyTutor-v0.6.1-macOS-arm64.zip from Releases and extract it. Verify the SHA256 checksum if desired.
+1. Download StudyTutor-v0.6.2-macOS-arm64.zip from Releases and extract it. Verify the SHA256 checksum if desired.
 2. Open StudyTutor.app from the parent's macOS administrator account.
 3. Select English in the language picker (Russian is the default).
 4. Select the lightweight 2B model or the higher-quality 4B model, plus optional Thonny / VS Code.
@@ -57,7 +57,7 @@ cd mac-m1-8gb-school
 bash Install.command
 ```
 
-## 0.6.1 — native installation progress
+## 0.6.2 — native installation progress
 
 The Apple Silicon wizard shows five installation stages, actual downloaded model bytes and a percentage when curl reports a total. Other dependencies use an activity indicator. Terminal remains available for system sudo requests, Homebrew confirmations and diagnostics. Local parent credentials use dialogs and invalid entries are retried instead of aborting setup. A retry reuses downloaded weights and installed packages. The new screenshot is published by the release workflow after CI succeeds.
 
@@ -110,6 +110,6 @@ Check the actual model, moderation, upload behavior, permissions, memory and swa
 
 For more details, disk-space estimates, updating and complete removal, see the [Russian manual](README.md).
 
-## 0.6.1 — обновление / Updating
+## 0.6.2 — обновление / Updating
 
 macOS: повторная установка проверяет существующие компоненты после системного пароля. Обычный режим проверяет обновления, расширенный позволяет сохранить установленные модели и инструменты. На Mac кнопка «Обновить» доступна в нативном приложении системному администратору. Windows: запустите StudyTutor.exe из каталога установки с правами администратора. Обновляющий установщик проверяет релиз нужной платформы и SHA256SUMS.txt. Open WebUI остаётся на совместимой закреплённой версии. История и учебники не удаляются. Проверка на физическом устройстве требуется.

@@ -6,17 +6,27 @@ PLIST='/Library/LaunchDaemons/tech.studytutor.local.plist'
 LABEL='tech.studytutor.local'
 SVC='_studytutor'
 source ./Install-Preflight.command
-if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || $EUID -eq 0 ]]; then echo 'Запусти в нативном Terminal на Apple Silicon из аккаунта администратора, без sudo.'; exit 1; fi
+if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || ( $EUID -eq 0 && "${TUTOR_GUI_AUTHORIZED:-0}" != 1 ) ]]; then echo 'Запусти в нативном Terminal на Apple Silicon из аккаунта администратора, без sudo.'; exit 1; fi
 sudo -v
 if [[ ! -x /opt/homebrew/bin/brew ]]; then
- echo 'Homebrew может запросить установку Command Line Tools.'
- /bin/bash -c "$(/usr/bin/curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+ echo 'Installing Homebrew'
+ if [[ $EUID -eq 0 ]]; then
+  pkgdir=$(/usr/bin/mktemp -d)
+  /usr/bin/curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' -o "$pkgdir/Homebrew.pkg" 'https://github.com/Homebrew/brew/releases/download/7.0.19/Homebrew.pkg'
+  printf '%s  %s\n' 'd53ad2c9b14c3731d25c92c743062c4f336a542a203d2c6f41559e5ddc5cd3b4' "$pkgdir/Homebrew.pkg" | /usr/bin/shasum -a 256 -c -
+  /usr/sbin/pkgutil --check-signature "$pkgdir/Homebrew.pkg"
+  /usr/sbin/installer -pkg "$pkgdir/Homebrew.pkg" -target /
+  /bin/rm -rf "$pkgdir"
+ else
+  NONINTERACTIVE=1 /bin/bash -c "$(/usr/bin/curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+ fi
+ [[ -x "$BREW" ]] || { echo 'Homebrew installation failed'; exit 1; }
 fi
 ensure_formulae llama.cpp python poppler tesseract tesseract-lang
 for app in ${TUTOR_APPS-thonny visual-studio-code}; do
  if cask_has "$app"; then
-  if [[ "${TUTOR_UPDATE_TOOLS:-0}" == 1 ]] && "$BREW" list --cask --versions "$app" >/dev/null 2>&1; then HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$BREW" upgrade --cask "$app"; else echo "Already installed: $app"; fi
- else HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$BREW" install --cask "$app" || echo "Не удалось установить $app; установи вручную."; fi
+  if [[ "${TUTOR_UPDATE_TOOLS:-0}" == 1 ]] && brew_cmd list --cask --versions "$app" >/dev/null 2>&1; then HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew_cmd upgrade --cask "$app"; else echo "Already installed: $app"; fi
+ else HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew_cmd install --cask "$app" || echo "Не удалось установить $app; установи вручную."; fi
 done
 LLAMA=/opt/homebrew/bin/llama-cli
 PYTHON=/opt/homebrew/bin/python3

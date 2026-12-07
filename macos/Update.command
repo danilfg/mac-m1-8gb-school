@@ -6,7 +6,8 @@ PY=/opt/homebrew/opt/python@3.12/bin/python3.12
 WORK=$(mktemp -d)
 chmod 700 "$WORK"
 trap 'rm -rf "$WORK"' EXIT
-ARCHIVE=$("$PY" release_update.py macos "$WORK" 0.6.1)
+export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1
+ARCHIVE=$("$PY" release_update.py macos "$WORK" 0.6.2)
 if [[ -z "$ARCHIVE" ]]; then
  /usr/bin/open -n -a '/Applications/ИИ-репетитор.app' --args --setup --automatic-update
  exit 0

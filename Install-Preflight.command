@@ -1,6 +1,29 @@
 #!/bin/bash
-STUDYTUTOR_VERSION=0.6.1
+STUDYTUTOR_VERSION=0.6.2
 WEBUI_VERSION=0.13.5
+# Never ask Homebrew questions on stdin. The native wizard uses SecurityAgent.
+export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1
+if [[ $EUID -eq 0 ]]; then
+ [[ -n "${TUTOR_INSTALL_USER:-}" && "$TUTOR_INSTALL_USER" != root ]] || { echo "Missing installer account"; exit 1; }
+ [[ "$(/usr/bin/dsmemberutil checkmembership -U "$TUTOR_INSTALL_USER" -G admin)" == *"is a member"* ]] || { echo "Administrator account required"; exit 1; }
+ INSTALL_HOME=$(/usr/bin/dscl . -read "/Users/$TUTOR_INSTALL_USER" NFSHomeDirectory | /usr/bin/sed 's/^NFSHomeDirectory: //')
+ [[ -d "$INSTALL_HOME" ]] || exit 1
+else
+ TUTOR_INSTALL_USER=$(/usr/bin/id -un)
+ INSTALL_HOME="$HOME"
+fi
+as_installer() {
+ if [[ $EUID -eq 0 ]]; then
+  /usr/bin/sudo -n -H -u "$TUTOR_INSTALL_USER" /usr/bin/env HOME="$INSTALL_HOME" HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE="${HOMEBREW_NO_AUTO_UPDATE:-}" HOMEBREW_NO_INSTALL_CLEANUP="${HOMEBREW_NO_INSTALL_CLEANUP:-}" "$@" </dev/null
+ else "$@" </dev/null; fi
+}
+gui_dialog() {
+ if [[ $EUID -eq 0 ]]; then
+  /bin/launchctl asuser "$(/usr/bin/id -u "$TUTOR_INSTALL_USER")" /usr/bin/sudo -n -H -u "$TUTOR_INSTALL_USER" /usr/bin/osascript "$@"
+ else /usr/bin/osascript "$@"; fi
+}
+brew_cmd() { as_installer "$BREW" "$@"; }
+
 BREW=/opt/homebrew/bin/brew
 PY=/opt/homebrew/opt/python@3.12/bin/python3.12
 UV=/opt/homebrew/bin/uv
@@ -12,21 +35,21 @@ model_valid() {
  [[ "$size" =~ ^[0-9]+$ && "$size" -gt "$minimum" ]] || return 1
  [[ $(sudo /usr/bin/head -c 4 "$path") == GGUF ]]
 }
-brew_has() { [[ -x "$BREW" ]] && [[ -n $(HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" list --versions "$1" 2>/dev/null) ]]; }
+brew_has() { [[ -x "$BREW" ]] && [[ -n $(HOMEBREW_NO_AUTO_UPDATE=1 brew_cmd list --versions "$1" 2>/dev/null) ]]; }
 cask_has() {
  case "$1" in
-  thonny) [[ -d /Applications/Thonny.app || -d "$HOME/Applications/Thonny.app" ]] && return 0;;
-  visual-studio-code) [[ -d "/Applications/Visual Studio Code.app" || -d "$HOME/Applications/Visual Studio Code.app" ]] && return 0;;
+  thonny) [[ -d /Applications/Thonny.app || -d "$INSTALL_HOME/Applications/Thonny.app" ]] && return 0;;
+  visual-studio-code) [[ -d "/Applications/Visual Studio Code.app" || -d "$INSTALL_HOME/Applications/Visual Studio Code.app" ]] && return 0;;
  esac
- [[ -x "$BREW" ]] && [[ -n $(HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" list --cask --versions "$1" 2>/dev/null) ]]
+ [[ -x "$BREW" ]] && [[ -n $(HOMEBREW_NO_AUTO_UPDATE=1 brew_cmd list --cask --versions "$1" 2>/dev/null) ]]
 }
 ensure_formulae() {
  local formula
  for formula in "$@"; do
   if brew_has "$formula"; then
-   if [[ "${TUTOR_UPDATE_TOOLS:-0}" == 1 ]]; then HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$BREW" upgrade "$formula"
+   if [[ "${TUTOR_UPDATE_TOOLS:-0}" == 1 ]]; then HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew_cmd upgrade "$formula"
    else echo "Already installed: $formula"; fi
-  else HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$BREW" install "$formula"; fi
+  else HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew_cmd install "$formula"; fi
  done
 }
 backend_ready() {

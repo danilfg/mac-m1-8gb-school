@@ -8,12 +8,12 @@ LABEL='tech.studytutor.webui'
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 WEBUSER='_studywebui'
 source ./Install-Preflight.command
-if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || $EUID -eq 0 ]]; then
+if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || ( $EUID -eq 0 && "${TUTOR_GUI_AUTHORIZED:-0}" != 1 ) ]]; then
  echo 'Запустите из Terminal на Apple Silicon, под родителем, без sudo.'; exit 1
 fi
 LANGUAGE="${TUTOR_LANG:-}"
 if [[ -z "$LANGUAGE" ]]; then
- LANGUAGE=$(/usr/bin/osascript -e 'set p to choose from list {"Русский", "English"} with title "StudyTutor — Язык / Language" with prompt "Выберите язык / Select language" default items {"Русский"}' -e 'if p is false then error number -128' -e 'if item 1 of p is "English" then return "en"' -e 'return "ru"') || exit 0
+ LANGUAGE=$(gui_dialog -e 'set p to choose from list {"Русский", "English"} with title "StudyTutor — Язык / Language" with prompt "Выберите язык / Select language" default items {"Русский"}' -e 'if p is false then error number -128' -e 'if item 1 of p is "English" then return "en"' -e 'return "ru"') || exit 0
 fi
 [[ "$LANGUAGE" == en || "$LANGUAGE" == ru ]] || exit 1
 export TUTOR_LANG="$LANGUAGE"
@@ -27,9 +27,9 @@ tr_msg 'Свободно на диске (GiB):' 'Available disk space (GiB):'
 PROFILE="${TUTOR_PROFILE:-}"
 if [[ -z "$PROFILE" ]]; then
  if [[ "$LANGUAGE" == en ]]; then
-  PROFILE=$(/usr/bin/osascript -e 'set p to choose from list {"2B — lightweight (~1.3 GB)", "4B — higher quality (~2.8 GB)"} with title "Model" with prompt "Choose one model. Start with 2B on 8 GB." default items {"2B — lightweight (~1.3 GB)"}' -e 'if p is false then error number -128' -e 'return text 1 thru 2 of item 1 of p') || exit 0
+  PROFILE=$(gui_dialog -e 'set p to choose from list {"2B — lightweight (~1.3 GB)", "4B — higher quality (~2.8 GB)"} with title "Model" with prompt "Choose one model. Start with 2B on 8 GB." default items {"2B — lightweight (~1.3 GB)"}' -e 'if p is false then error number -128' -e 'return text 1 thru 2 of item 1 of p') || exit 0
  else
-  PROFILE=$(/usr/bin/osascript -e 'set p to choose from list {"2B — экономная (~1.3 ГБ)", "4B — более качественная (~2.8 ГБ)"} with title "Модель" with prompt "Для 8 ГБ начните с 2B." default items {"2B — экономная (~1.3 ГБ)"}' -e 'if p is false then error number -128' -e 'return text 1 thru 2 of item 1 of p') || exit 0
+  PROFILE=$(gui_dialog -e 'set p to choose from list {"2B — экономная (~1.3 ГБ)", "4B — более качественная (~2.8 ГБ)"} with title "Модель" with prompt "Для 8 ГБ начните с 2B." default items {"2B — экономная (~1.3 ГБ)"}' -e 'if p is false then error number -128' -e 'return text 1 thru 2 of item 1 of p') || exit 0
  fi
 fi
 sudo -v
@@ -40,13 +40,13 @@ RAM_GIB=$((RAM_BYTES / 1073741824))
 if [[ "$PROFILE" == 4B && "$RAM_GIB" -lt 16 ]]; then
  tr_msg "ВНИМАНИЕ: для Qwen3.5 4B рекомендуется 16 ГБ RAM. У вас $RAM_GIB ГиБ. Лучше выбрать 2B." "WARNING: 4B recommends 16 GB RAM. You have $RAM_GIB GiB. Prefer 2B."
  if [[ "${TUTOR_CONFIRMED:-0}" != 1 ]]; then
-  /usr/bin/osascript -e 'on run argv' -e 'display dialog (item 1 of argv) buttons {"Cancel", "OK"} default button "Cancel" cancel button "Cancel" with icon caution' -e 'end run' "$(tr_msg 'Для 4B рекомендуется 16 ГБ RAM. Продолжить?' '4B recommends 16 GB RAM. Continue?')" >/dev/null || exit 0
+  gui_dialog -e 'on run argv' -e 'display dialog (item 1 of argv) buttons {"Cancel", "OK"} default button "Cancel" cancel button "Cancel" with icon caution' -e 'end run' "$(tr_msg 'Для 4B рекомендуется 16 ГБ RAM. Продолжить?' '4B recommends 16 GB RAM. Continue?')" >/dev/null || exit 0
  fi
 fi
 if [[ ${TUTOR_APPS+x} ]]; then
  CASKS="$TUTOR_APPS"
 else
- APPS=$(/usr/bin/osascript -e 'set p to choose from list {"Thonny — Python (~0.3–0.5 GB)", "VS Code (~0.5–1 GB)"} with title "IDE / Среды разработки" default items {"Thonny — Python (~0.3–0.5 GB)"} with multiple selections allowed and empty selection allowed' -e 'if p is false then error number -128' -e 'return p as text') || exit 0
+ APPS=$(gui_dialog -e 'set p to choose from list {"Thonny — Python (~0.3–0.5 GB)", "VS Code (~0.5–1 GB)"} with title "IDE / Среды разработки" default items {"Thonny — Python (~0.3–0.5 GB)"} with multiple selections allowed and empty selection allowed' -e 'if p is false then error number -128' -e 'return p as text') || exit 0
  CASKS=""
  [[ "$APPS" == *Thonny* ]] && CASKS=thonny || true
  [[ "$APPS" == *"VS Code"* ]] && CASKS="$CASKS visual-studio-code" || true
@@ -60,11 +60,11 @@ if [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
  inventory=$(printf 'StudyTutor: %s → %s\nOpen WebUI: %s → %s\n%s\n%s\n%s\n' "${installed_app:-?}" "$STUDYTUTOR_VERSION" "${installed_webui:-—}" "$WEBUI_VERSION" "$(model_description qwen-2B.gguf 1000000000)" "$(model_description qwen-4B.gguf 2500000000)" "$(model_description guard.gguf 400000000)")
  if [[ -x "$BREW" ]]; then
   for formula in llama.cpp python python@3.12 uv poppler tesseract tesseract-lang; do
-   line=$(HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" list --versions "$formula" 2>/dev/null || true)
+   line=$(HOMEBREW_NO_AUTO_UPDATE=1 brew_cmd list --versions "$formula" 2>/dev/null || true)
    inventory="$inventory"$'\n'"${line:-$formula: —}"
   done
   for app in thonny visual-studio-code; do
-   line=$(HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" list --cask --versions "$app" 2>/dev/null || true)
+   line=$(HOMEBREW_NO_AUTO_UPDATE=1 brew_cmd list --cask --versions "$app" 2>/dev/null || true)
    inventory="$inventory"$'\n'"${line:-$app: —}"
   done
  fi
@@ -72,14 +72,14 @@ if [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
  if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then printf '%s\n' "$inventory" > "$TUTOR_PROGRESS_DIR/inventory.tmp"; mv -f "$TUTOR_PROGRESS_DIR/inventory.tmp" "$TUTOR_PROGRESS_DIR/inventory"; fi
  if [[ "${TUTOR_ADVANCED:-0}" == 1 ]]; then
   TUTOR_UPDATE_TOOLS=0; TUTOR_UPDATE_MODELS=0
-  choices=$(/usr/bin/osascript -e 'on run argv' -e 'set p to choose from list {"Homebrew / IDE", "GGUF (Qwen + Guard)"} with title "StudyTutor" with prompt (item 1 of argv) with multiple selections allowed and empty selection allowed' -e 'if p is false then error number -128' -e 'return p as text' -e 'end run' "$inventory"$'\n\n'"$(tr_msg 'Без выбора сохраняются установленные версии. Отметьте компоненты для обновления.' 'Leave empty to retain installed versions. Select components to update.')") || exit 130
+  choices=$(gui_dialog -e 'on run argv' -e 'set p to choose from list {"Homebrew / IDE", "GGUF (Qwen + Guard)"} with title "StudyTutor" with prompt (item 1 of argv) with multiple selections allowed and empty selection allowed' -e 'if p is false then error number -128' -e 'return p as text' -e 'end run' "$inventory"$'\n\n'"$(tr_msg 'Без выбора сохраняются установленные версии. Отметьте компоненты для обновления.' 'Leave empty to retain installed versions. Select components to update.')") || exit 130
   [[ "$choices" != *Homebrew* ]] || TUTOR_UPDATE_TOOLS=1
   [[ "$choices" != *GGUF* ]] || TUTOR_UPDATE_MODELS=1
  fi
 fi
 if [[ "$TUTOR_UPDATE_TOOLS" == 1 && -x "$BREW" ]]; then
  progress 1 "$(tr_msg 'Проверка обновлений Homebrew' 'Checking Homebrew updates')"
- "$BREW" update || tr_msg 'Не удалось обновить индекс Homebrew; используются локальные сведения.' 'Could not update Homebrew index; using local metadata.'
+ brew_cmd update || tr_msg 'Не удалось обновить индекс Homebrew; используются локальные сведения.' 'Could not update Homebrew index; using local metadata.'
 fi
 backend=0; webui=0; main=0; guard=0; embedding=0; ide=0
 backend_ready || backend=1
@@ -95,7 +95,7 @@ tr_msg "Дополнительно нужно (оценка): $NEED GiB; дос�
 if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then printf '%s\n' "$(tr_msg "Дополнительно нужно: $NEED ГиБ; свободно: $FREE ГиБ" "Additional space: $NEED GiB; available: $FREE GiB")" > "$TUTOR_PROGRESS_DIR/plan"; fi
 if (( FREE < NEED )); then tr_msg "Недостаточно места: дополнительно нужно $NEED GiB, доступно $FREE GiB." "Not enough space: $NEED GiB required, $FREE GiB available."; exit 1; fi
 if [[ "${TUTOR_CONFIRMED:-0}" != 1 ]]; then
- /usr/bin/osascript -e "display dialog \"Qwen $PROFILE; $FREE GiB free / $NEED GiB recommended. Open WebUI + local models + $CASKS\" buttons {\"Cancel\", \"Install\"} default button \"Install\" cancel button \"Cancel\"" >/dev/null || exit 0
+ gui_dialog -e "display dialog \"Qwen $PROFILE; $FREE GiB free / $NEED GiB recommended. Open WebUI + local models + $CASKS\" buttons {\"Cancel\", \"Install\"} default button \"Install\" cancel button \"Cancel\"" >/dev/null || exit 0
 fi
 tr_msg '[1/5] Шлюз, модели и IDE' '[1/5] Gateway, models and IDEs'
 progress 1 "$(tr_msg 'Шлюз, модели и IDE' 'Gateway, models and IDEs')"
@@ -107,12 +107,12 @@ sudo -v
 sudo launchctl bootout "system/$LABEL" 2>/dev/null || true
 if ! webui_ready; then
  if [[ ! -x "$VENV/bin/python" ]]; then
- sudo /usr/bin/install -d -o "$(id -un)" -g staff -m 755 "$VENV"
+ sudo /usr/bin/install -d -o "$TUTOR_INSTALL_USER" -g staff -m 755 "$VENV"
 else
- sudo /usr/sbin/chown -R "$(id -un)":staff "$VENV"
+ sudo /usr/sbin/chown -R "$TUTOR_INSTALL_USER":staff "$VENV"
 fi
-"$UV" venv --allow-existing --python "$PY" "$VENV"
-"$UV" pip install --python "$VENV/bin/python" "open-webui==$WEBUI_VERSION"
+as_installer "$UV" venv --allow-existing --python "$PY" "$VENV"
+as_installer "$UV" pip install --python "$VENV/bin/python" "open-webui==$WEBUI_VERSION"
 sudo /usr/sbin/chown -R root:wheel "$VENV"
 sudo /bin/chmod -R go-w "$VENV"
 else
@@ -143,8 +143,8 @@ if ! sudo test -f "$DATA/webui.db" && ! sudo test -f "$DATA/bootstrap.json"; the
  while true; do
   if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then
    progress 3 "$(tr_msg 'Введите email и пароль в открывшихся окнах' 'Enter email and password in the dialogs')"
-   ADMIN_EMAIL=$(/usr/bin/osascript -e 'on run argv' -e 'text returned of (display dialog (item 1 of argv) default answer "" with title "StudyTutor" buttons {"Cancel", "OK"} default button "OK")' -e 'end run' "$(tr_msg 'Email родителя для локального входа (не Apple ID)' 'Parent email for local login (not Apple ID)')") || exit 130
-   ADMIN_PASSWORD=$(/usr/bin/osascript -e 'on run argv' -e 'text returned of (display dialog (item 1 of argv) default answer "" with hidden answer with title "StudyTutor" buttons {"Cancel", "OK"} default button "OK")' -e 'end run' "$(tr_msg 'Создайте пароль (минимум 12 символов)' 'Create a password (at least 12 characters)')") || exit 130
+   ADMIN_EMAIL=$(gui_dialog -e 'on run argv' -e 'text returned of (display dialog (item 1 of argv) default answer "" with title "StudyTutor" buttons {"Cancel", "OK"} default button "OK")' -e 'end run' "$(tr_msg 'Email родителя для локального входа (не Apple ID)' 'Parent email for local login (not Apple ID)')") || exit 130
+   ADMIN_PASSWORD=$(gui_dialog -e 'on run argv' -e 'text returned of (display dialog (item 1 of argv) default answer "" with hidden answer with title "StudyTutor" buttons {"Cancel", "OK"} default button "OK")' -e 'end run' "$(tr_msg 'Создайте пароль (минимум 12 символов)' 'Create a password (at least 12 characters)')") || exit 130
   else
    read -r -p "$(tr_msg 'Email родителя для локального входа: ' 'Parent email for local login: ')" ADMIN_EMAIL || exit 130
    read -r -s -p "$(tr_msg 'Пароль родителя (минимум 12 символов): ' 'Parent password (at least 12 characters): ')" ADMIN_PASSWORD || exit 130
@@ -154,7 +154,7 @@ if ! sudo test -f "$DATA/webui.db" && ! sudo test -f "$DATA/bootstrap.json"; the
   unset ADMIN_PASSWORD
   tr_msg 'Некорректный email или пароль короче 12 символов. Повторите ввод.' 'Invalid email or password shorter than 12 characters. Try again.'
   if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then
-   /usr/bin/osascript -e 'on run argv' -e 'display alert (item 1 of argv) buttons {"OK"} default button "OK"' -e 'end run' "$(tr_msg 'Проверьте email и пароль (минимум 12 символов).' 'Check email and password (at least 12 characters).')" >/dev/null
+   gui_dialog -e 'on run argv' -e 'display alert (item 1 of argv) buttons {"OK"} default button "OK"' -e 'end run' "$(tr_msg 'Проверьте email и пароль (минимум 12 символов).' 'Check email and password (at least 12 characters).')" >/dev/null
   fi
  done
  (umask 077; printf '%s\0%s' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" | "$PY" -c 'import json,sys; e,p=sys.stdin.read().split("\0",1); print(json.dumps({"WEBUI_ADMIN_EMAIL":e,"WEBUI_ADMIN_PASSWORD":p}))' > "$TMP/bootstrap.json")
@@ -203,8 +203,8 @@ for i in {1..120}; do
   printf '%s\n' "$STUDYTUTOR_VERSION" > "$TMP/installed"
   sudo /usr/bin/install -o root -g wheel -m 644 "$TMP/installed" "$BASE/installed"
   for name in "qwen-$PROFILE.gguf" guard.gguf; do sudo /bin/rm -f "$BASE/private/$name.previous" "$BASE/private/$name.new"; done
-  if [[ "$TUTOR_UPDATE_TOOLS" == 1 ]]; then HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" cleanup llama.cpp python python@3.12 uv poppler tesseract tesseract-lang || true; fi
-  /usr/bin/open -a Safari http://127.0.0.1:8080/
+  if [[ "$TUTOR_UPDATE_TOOLS" == 1 ]]; then HOMEBREW_NO_AUTO_UPDATE=1 brew_cmd cleanup llama.cpp python python@3.12 uv poppler tesseract tesseract-lang || true; fi
+  if [[ "${TUTOR_GUI_AUTHORIZED:-0}" != 1 ]]; then /usr/bin/open -a Safari http://127.0.0.1:8080/; fi
   exit 0
  fi
  sleep 2
