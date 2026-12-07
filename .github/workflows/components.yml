@@ -1,0 +1,56 @@
+name: Component packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - components.json
+      - component_registry.py
+      - scripts/publish_components.py
+      - .github/workflows/components.yml
+  schedule:
+    - cron: '21 3 * * *'
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: studytutor-components
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [qwen-2B.gguf, qwen-4B.gguf, guard.gguf]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: oras-project/setup-oras@v1
+        with:
+          version: 1.2.3
+      - name: Login to GHCR (publishing only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | oras login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish locked component
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: python scripts/publish_components.py "$COMPONENT"
+      - name: Test anonymous access
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          python - "$COMPONENT" <<'PY'
+          import sys
+          from component_registry import mirror
+          try:
+              mirror(sys.argv[1])
+          except Exception as e:
+              print("::warning::Package needs public visibility or anonymous access is not available: "+str(e))
+          else:
+              print("Anonymous manifest access verified")
+          PY

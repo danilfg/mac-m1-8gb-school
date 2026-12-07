@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "components": {
+    "qwen-2B.gguf": {
+      "package": "danilfg/studytutor-qwen-2b",
+      "source": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+      "sha256": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+      "minimum": 1000000000,
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/Qwen/Qwen3.5-2B/resolve/main/LICENSE",
+      "model_card": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/README.md"
+    },
+    "qwen-4B.gguf": {
+      "package": "danilfg/studytutor-qwen-4b",
+      "source": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "minimum": 2500000000,
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/LICENSE",
+      "model_card": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/README.md"
+    },
+    "guard.gguf": {
+      "package": "danilfg/studytutor-qwen-guard",
+      "source": "https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf",
+      "sha256": "a0d3385101ba362822d914ba40d9767aff634811ac99a41e4509de2d7a453b3e",
+      "minimum": 400000000,
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/Qwen/Qwen3Guard-Gen-0.6B/resolve/main/LICENSE",
+      "model_card": "https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/README.md"
+    }
+  }
+}
