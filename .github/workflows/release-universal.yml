@@ -12,13 +12,16 @@ on:
       - webui_start.py
       - windows_service.py
       - scripts/windows_smoke.py
+      - scripts/publish_release.sh
       - tests/**
       - .github/workflows/release-universal.yml
 permissions:
   contents: read
+env:
+  RELEASE_VERSION: '0.6.0'
 concurrency:
   group: studytutor-universal-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   windows:
     runs-on: windows-latest
@@ -89,9 +92,24 @@ jobs:
         run: |
           Get-ScheduledTask -TaskName 'StudyTutor-*' -ErrorAction SilentlyContinue | Format-List
           Get-ChildItem "$env:ProgramFiles\StudyTutorNativeSmoke\webui-data\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 100 }
-  publish-macos:
-    needs: [apple-silicon]
+  consolidate-existing-release:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify publisher syntax
+        run: bash -n scripts/publish_release.sh
+      - name: Consolidate old platform releases safely
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish_release.sh migrate
+  publish-macos:
+    needs: [apple-silicon, consolidate-existing-release]
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: studytutor-publish-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -104,17 +122,10 @@ jobs:
         with:
           name: native-screenshots
           path: docs/screenshots-v06
-      - name: Publish Apple Silicon independently
+      - name: Publish macOS to the common version release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          (cd release && sha256sum StudyTutor-macOS-arm64.zip > SHA256SUMS.txt)
-          tag=v0.6.0-macos-arm64
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" release/* --clobber
-          else
-            gh release create "$tag" release/* --target "$GITHUB_SHA" --prerelease --title "StudyTutor 0.6.0 — macOS Apple Silicon" --notes "Native M1–M5 app, no Docker. Build and automated checks passed. Full installation and real inference on a physical Mac remain to be verified. Ad-hoc signed, not notarized. Windows is tested and published independently."
-          fi
+        run: bash scripts/publish_release.sh publish macos-arm64 release/StudyTutor-macOS-arm64.zip
       - name: Publish native macOS screenshots
         run: |
           git config user.name "github-actions[bot]"
@@ -125,8 +136,11 @@ jobs:
           git pull --rebase origin main
           git push origin HEAD:main
   publish-windows:
-    needs: [windows, windows-native-smoke]
+    needs: [windows, windows-native-smoke, consolidate-existing-release]
     runs-on: ubuntu-24.04
+    concurrency:
+      group: studytutor-publish-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -135,14 +149,7 @@ jobs:
         with:
           name: windows-x64
           path: release
-      - name: Publish Windows after native integration test
+      - name: Publish Windows to the common version release after integration test
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          (cd release && sha256sum StudyTutor-Windows-x64.exe > SHA256SUMS.txt)
-          tag=v0.6.0-windows-x64
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" release/* --clobber
-          else
-            gh release create "$tag" release/* --target "$GITHUB_SHA" --prerelease --title "StudyTutor 0.6.0 — Windows x64" --notes "Native Windows installation, no Docker, WSL or virtualization. Native dependency installation, local startup and admin login verified in CI. Real LLM inference and parental controls need device testing. Unsigned executable."
-          fi
+        run: bash scripts/publish_release.sh publish windows-x64 release/StudyTutor-Windows-x64.exe
