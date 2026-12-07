@@ -68,7 +68,7 @@ class Wizard:
         self.password=tk.StringVar()
         self.events=queue.Queue()
         self.busy=False
-        root.title("StudyTutor 0.6.2")
+        root.title("StudyTutor 0.6.3")
         root.geometry("800x850")
         root.minsize(690,790)
         root.columnconfigure(0,weight=1);root.rowconfigure(0,weight=1)

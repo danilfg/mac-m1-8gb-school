@@ -22,6 +22,12 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var existing = false
     var advanced = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     var inventoryText = NSTextView()
+    struct DownloadState: Decodable {
+        let name: String
+        let phase: String
+        let received: Int64
+        let total: Int64
+    }
     var ramGiB: Int = Int(ProcessInfo.processInfo.physicalMemory / 1073741824)
     var progressView: NSView?
     var stageText = NSTextField(wrappingLabelWithString: "")
@@ -47,7 +53,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.6.2" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.6.3" {
             let check = Process()
             check.executableURL = URL(fileURLWithPath: "/usr/bin/dsmemberutil")
             check.arguments = ["checkmembership", "-U", NSUserName(), "-G", "admin"]
@@ -61,7 +67,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch {}
             if isAdmin {
                 let alert = NSAlert()
-                alert.messageText = "StudyTutor 0.6.2"
+                alert.messageText = "StudyTutor 0.6.3"
                 alert.informativeText = "Открыть учебный чат или проверить обновления? / Open chat or check for updates?"
                 alert.addButton(withTitle: "Открыть чат / Open chat")
                 alert.addButton(withTitle: "Обновить / Update")
@@ -138,7 +144,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.6.2 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.6.3 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -154,7 +160,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.capture(folder, "02-installer-en.png")
                 self.showProgress()
                 self.stageText.stringValue = "Stage 1 of 5 — Downloading models (demo)"
-                self.downloadText.stringValue = "qwen-4B.gguf • 1,536 MiB • 56% (demo)"
+                self.downloadText.stringValue = "Downloading • qwen-4B.gguf • 1,536 / 2,743 MiB • 56% (demo)"
                 self.downloadBar.isIndeterminate = false; self.downloadBar.doubleValue = 56
                 self.capture(folder, "03-installer-progress.png", view: self.progressView)
                 NSApp.terminate(nil)
@@ -274,7 +280,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         downloadText.stringValue = t("Подготовка компонентов", "Preparing components"); add(downloadText, 288, 54)
         downloadBar.style = .bar; downloadBar.isIndeterminate = true; downloadBar.minValue = 0; downloadBar.maxValue = 100
         add(downloadBar, 259, 18); downloadBar.startAnimation(nil)
-        let note = NSTextField(wrappingLabelWithString: t("Для моделей отображается фактический объём скачанных данных и процент, когда curl сообщает общий размер. Для зависимостей без известного размера — индикатор активности.", "Model downloads show actual downloaded data and a percentage when curl reports a total. Dependencies without a known size use an activity indicator."))
+        let note = NSTextField(wrappingLabelWithString: t("Для моделей показывается фактический объём скачанного файла. Проверка и установка файла отображаются отдельно.", "Model downloads show actual transferred bytes. File verification and installation are displayed separately."))
         note.textColor = .secondaryLabelColor; add(note, 204, 50)
         let scroll = NSScrollView(frame: NSRect(x: 32, y: 90, width: 656, height: 110))
         scroll.hasVerticalScroller = true; scroll.borderType = .bezelBorder
@@ -321,26 +327,35 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         if let inventory = read("inventory"), inventoryText.string != inventory { inventoryText.string = inventory }
-        if let plan = read("plan") { downloadText.stringValue = plan }
-        if let download = read("download") {
-            let fields = download.trimmingCharacters(in: .newlines).split(separator: "\t", maxSplits: 1)
-            if fields.count == 2 {
-                let size = (try? FileManager.default.attributesOfItem(atPath: String(fields[1]))[.size] as? NSNumber)?.int64Value ?? 0
-                var message = "\(fields[0]) • \(size / 1048576) MiB"
-                let raw = read("download.log") ?? ""
-                if let range = raw.range(of: #"\d+(?:\.\d+)?%"#, options: [.regularExpression,.backwards]),
-                   let percent = Double(raw[range].dropLast()) {
-                    downloadBar.isIndeterminate = false; downloadBar.doubleValue = min(100, max(0, percent))
-                    message += " • \(Int(percent))%"
-                } else {
+        if let raw = read("download.json"), let data = raw.data(using: .utf8),
+           let state = try? JSONDecoder().decode(DownloadState.self, from: data) {
+            let count = Double(max(0, state.received)) / 1048576.0
+            let bytes = String(format: "%.1f MiB", count)
+            var message = "\(state.name) • \(bytes)"
+            if state.phase == "downloading" && state.total > 0 {
+                let total = String(format: "%.1f MiB", Double(state.total) / 1048576.0)
+                let percent = min(99, max(0, Double(state.received) / Double(state.total) * 100))
+                downloadBar.stopAnimation(nil)
+                downloadBar.isIndeterminate = false
+                downloadBar.doubleValue = percent
+                message = t("Загрузка", "Downloading") + " • \(state.name) • \(bytes) / \(total) • \(Int(percent))%"
+            } else {
+                if !downloadBar.isIndeterminate {
                     downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil)
                 }
-                downloadText.stringValue = message
-                return
+                switch state.phase {
+                case "connecting": message = t("Подключение к серверу", "Connecting") + " • " + state.name
+                case "retrying": message = t("Повтор загрузки", "Retrying download") + " • " + state.name
+                case "verifying": message = t("Проверка скачанного файла", "Verifying downloaded file") + " • " + state.name + " • " + bytes
+                case "installing": message = t("Установка модели", "Installing model") + " • " + state.name
+                default: message = t("Загрузка", "Downloading") + " • " + message
+                }
             }
+            downloadText.stringValue = message
+            return
         }
         downloadText.stringValue = read("plan") ?? t("Обработка компонентов…", "Processing components…")
-        downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil)
+        if !downloadBar.isIndeterminate { downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil) }
     }
 
     @objc func progressDone() {

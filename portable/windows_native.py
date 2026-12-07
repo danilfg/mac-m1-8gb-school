@@ -53,7 +53,7 @@ def model_valid(p, minimum):
 
 def upstream_sha(url):
     try:
-        req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"StudyTutor/0.6.2"})
+        req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"StudyTutor/0.6.3"})
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self,*args,**kwargs):return None
         try:
@@ -242,7 +242,7 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
         for name in TASKS:ps("Unregister-ScheduledTask -TaskName "+quote(name)+" -Confirm:$false",log,allow=True)
         log("Native Windows service and admin login smoke test passed (no LLM weights).")
         return
-    (root/"installed").write_text("0.6.2",encoding="ascii")
+    (root/"installed").write_text("0.6.3",encoding="ascii")
     for filename in (model,"guard.gguf"):
         (private/(filename+".previous")).unlink(missing_ok=True)
     for filename in ("uv.zip","llama.zip","tesseract.exe"):

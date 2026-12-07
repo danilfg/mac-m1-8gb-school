@@ -41,26 +41,18 @@ download() {
  if ! model_needs_download "$name" "$minimum"; then echo "Already installed: $name"; return; fi
  expected=$(remote_sha "$url" || true)
  echo "Скачивание $name"
- if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then
-  printf '%s\t%s\n' "$name" "$TMP/$name" > "$TUTOR_PROGRESS_DIR/download"
-  if ! /usr/bin/curl --progress-bar --fail --location --retry 3 --proto '=https' --proto-redir '=https' -o "$TMP/$name" "$url" 2>"$TUTOR_PROGRESS_DIR/download.log"; then
-   cat "$TUTOR_PROGRESS_DIR/download.log" >&2
-   rm -f "$TUTOR_PROGRESS_DIR/download"
-   return 1
-  fi
-  rm -f "$TUTOR_PROGRESS_DIR/download"
- else
-  /usr/bin/curl --progress-bar --fail --location --retry 3 --proto '=https' --proto-redir '=https' -o "$TMP/$name" "$url"
- fi
+ "$PYTHON" download_model.py "$url" "$TMP/$name" "$name" "${TUTOR_PROGRESS_DIR:-}" "$minimum"
  [[ $(/usr/bin/stat -f %z "$TMP/$name") -gt "$minimum" && $(/usr/bin/head -c 4 "$TMP/$name") == GGUF ]] || return 1
  actual=$(/usr/bin/shasum -a 256 "$TMP/$name" | /usr/bin/awk '{print $1}')
  [[ -z "$expected" || "$actual" == "$expected" ]] || { echo "Model checksum mismatch"; return 1; }
+ "$PYTHON" -c 'from download_model import report; import sys; report(sys.argv[1], sys.argv[2], "installing", int(sys.argv[3]))' "${TUTOR_PROGRESS_DIR:-}" "$name" "$(/usr/bin/stat -f %z "$TMP/$name")"
  sudo /usr/bin/install -o "$SVC" -g staff -m 400 "$TMP/$name" "$BASE/private/$name.new"
  if model_valid "$BASE/private/$name" "$minimum" && ! sudo test -e "$BASE/private/$name.previous"; then
   sudo /bin/ln "$BASE/private/$name" "$BASE/private/$name.previous"
  fi
  sudo /bin/mv -f "$BASE/private/$name.new" "$BASE/private/$name"
  rm -f "$TMP/$name"
+ if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then rm -f "$TUTOR_PROGRESS_DIR/download.json"; fi
 }
 PROFILE="${TUTOR_PROFILE:-4B}"
 case "$PROFILE" in 2B) MODEL_MIN=1000000000;; 4B) MODEL_MIN=2500000000;; *) echo 'Неизвестный профиль'; exit 1;; esac
