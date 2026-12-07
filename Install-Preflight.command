@@ -1,5 +1,5 @@
 #!/bin/bash
-STUDYTUTOR_VERSION=0.8.0
+STUDYTUTOR_VERSION=0.8.1
 WEBUI_VERSION=0.13.5
 # Never ask Homebrew questions on stdin. The native wizard uses SecurityAgent.
 export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1
@@ -12,9 +12,17 @@ else
  TUTOR_INSTALL_USER=$(/usr/bin/id -un)
  INSTALL_HOME="$HOME"
 fi
+# Always leave the installer's private working directory BEFORE dropping privileges.
+# The child changes to its own accessible working directory with its own permissions.
+run_service_in() (
+ local account="$1" directory="$2"
+ shift 2
+ cd / || exit 1
+ /usr/bin/sudo -n -H -u "$account" /bin/sh -c 'cd "$1" || exit 1; shift; exec "$@"' studytutor-service "$directory" "$@"
+)
 as_installer() {
  if [[ $EUID -eq 0 ]]; then
-  /usr/bin/sudo -n -H -u "$TUTOR_INSTALL_USER" /usr/bin/env HOME="$INSTALL_HOME" HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE="${HOMEBREW_NO_AUTO_UPDATE:-}" HOMEBREW_NO_INSTALL_CLEANUP="${HOMEBREW_NO_INSTALL_CLEANUP:-}" "$@" </dev/null
+  run_service_in "$TUTOR_INSTALL_USER" "$INSTALL_HOME" /usr/bin/env HOME="$INSTALL_HOME" HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE="${HOMEBREW_NO_AUTO_UPDATE:-}" HOMEBREW_NO_INSTALL_CLEANUP="${HOMEBREW_NO_INSTALL_CLEANUP:-}" "$@" </dev/null
  else "$@" </dev/null; fi
 }
 gui_dialog() {
@@ -61,7 +69,7 @@ webui_version() { "$VENV/bin/python" -c 'import importlib.metadata as m; print(m
 webui_ready() { [[ -x "$VENV/bin/python" && -x "$VENV/bin/open-webui" ]] && [[ $(webui_version) == "$WEBUI_VERSION" ]]; }
 embedding_ready() {
  [[ -x "$VENV/bin/python" ]] && /usr/bin/id "$WEBUSER" >/dev/null 2>&1 &&
- sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu", local_files_only=True)' >/dev/null 2>&1
+ run_service_in "$WEBUSER" "$DATA" /usr/bin/env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu", local_files_only=True)' >/dev/null 2>&1
 }
 additional_gib() {
  local profile="$1" backend="$2" webui="$3" main="$4" guard="$5" embedding="$6" ide="$7" need

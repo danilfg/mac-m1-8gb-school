@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bash scripts/macos_service_cwd_smoke.sh
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 python -m venv "$WORK/venv"

@@ -57,7 +57,10 @@ for app in $CASKS; do [[ "$app" == thonny || "$app" == visual-studio-code ]] || 
 progress 1 "$(tr_msg 'Проверка установленных компонентов' 'Checking installed components')"
 export TUTOR_UPDATE_TOOLS=1 TUTOR_UPDATE_MODELS=1
 if [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
- installed_app=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' '/Applications/ИИ-репетитор.app/Contents/Info.plist' 2>/dev/null || true)
+ installed_app=""
+ if [[ -f '/Applications/ИИ-репетитор.app/Contents/Info.plist' ]]; then
+  installed_app=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' '/Applications/ИИ-репетитор.app/Contents/Info.plist' 2>/dev/null || true)
+ fi
  installed_webui=$(webui_version || true)
  inventory=$(printf 'StudyTutor: %s → %s\nOpen WebUI: %s → %s\n%s\n%s\n%s\n' "${installed_app:-?}" "$STUDYTUTOR_VERSION" "${installed_webui:-—}" "$WEBUI_VERSION" "$(model_description qwen-2B.gguf 1000000000)" "$(model_description qwen-4B.gguf 2500000000)" "$(model_description guard.gguf 400000000)")
  if [[ -x "$BREW" ]]; then
@@ -138,7 +141,7 @@ if [[ ! -x "$OCRVENV/bin/python" ]] || ! "$OCRVENV/bin/python" -c 'from importli
  sudo /bin/chmod -R go-w "$OCRVENV"
 fi
 sudo "$OCRVENV/bin/python" "$BASE/neural_ocr.py" --install
-sudo -u _studytutor "$OCRVENV/bin/python" "$BASE/neural_ocr.py" --self-test
+run_service_in _studytutor "$BASE/private" /usr/bin/env HOME="$BASE/private" TMPDIR="$BASE/private" "$OCRVENV/bin/python" "$BASE/neural_ocr.py" --self-test
 printf '%s\n' "$TUTOR_IMAGE_MODE" | sudo /usr/bin/tee "$BASE/image-mode" >/dev/null
 sudo /usr/sbin/chown root:wheel "$BASE/image-mode"
 sudo /bin/chmod 644 "$BASE/image-mode"
@@ -188,11 +191,13 @@ fi
 tr_msg '[4/5] Загрузка модели поиска по документам' '[4/5] Downloading document embedding model'
 progress 4 "$(tr_msg 'Загрузка модели поиска по документам' 'Downloading document embedding model')"
 # Download only at installation time, as the WebUI service user.
+# Check the actual service working directory before importing transformers.
+run_service_in "$WEBUSER" "$DATA" "$VENV/bin/python" -c 'import os; from pathlib import Path; print("Service cwd:", os.getcwd()); Path("src").resolve(); assert os.access(".", os.W_OK)'
 for helper in embedding_model.py component_registry.py components.json download_model.py; do sudo /usr/bin/install -o root -g wheel -m 644 "$helper" "$BASE/$helper"; done
 if [[ "${TUTOR_ADVANCED:-0}" == 1 ]] && embedding_ready; then
  tr_msg "Модель поиска уже установлена; пропускаем загрузку." "Document model already installed; skipping download."
 else
- if ! sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_DISABLE_TELEMETRY=1 "$VENV/bin/python" "$BASE/embedding_model.py"; then
+ if ! run_service_in "$WEBUSER" "$DATA" /usr/bin/env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_DISABLE_TELEMETRY=1 "$VENV/bin/python" "$BASE/embedding_model.py"; then
   if ! embedding_ready; then
    tr_msg "Не удалось подготовить модель поиска по учебникам. Основная модель сохранена. Подробности в журнале." "Could not prepare the document search model. Main model retained. See diagnostics."
    exit 1
