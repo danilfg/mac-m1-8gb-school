@@ -27,6 +27,26 @@
       "license": "Apache-2.0",
       "license_url": "https://huggingface.co/Qwen/Qwen3Guard-Gen-0.6B/resolve/main/LICENSE",
       "model_card": "https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/README.md"
+    },
+    "uv.zip": {
+      "package": "danilfg/studytutor-uv-windows-x64",
+      "source": "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-pc-windows-msvc.zip",
+      "sha256": "297b3881fe1adfb922becc2c1613202abb41dc83ea5ff43d472aa087ca1f8683",
+      "minimum": 1000000,
+      "license": "MIT OR Apache-2.0",
+      "license_url": "https://raw.githubusercontent.com/astral-sh/uv/0.13.10/LICENSE-MIT",
+      "model_card": "https://raw.githubusercontent.com/astral-sh/uv/0.13.10/README.md",
+      "kind": "zip"
+    },
+    "llama.zip": {
+      "package": "danilfg/studytutor-llama-windows-x64",
+      "source": "https://github.com/ggml-org/llama.cpp/releases/download/b12142/llama-b12142-bin-win-cpu-x64.zip",
+      "sha256": "93662f543833e6b2965305d92e4aba44166bb9cc9b76d55fff0d731508765c91",
+      "minimum": 1000000,
+      "license": "MIT",
+      "license_url": "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12142/LICENSE",
+      "model_card": "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12142/README.md",
+      "kind": "zip"
     }
   }
 }

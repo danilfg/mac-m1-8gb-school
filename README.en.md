@@ -117,3 +117,5 @@ macOS: повторная установка проверяет существу
 ## Component mirrors (0.7.0)
 
 GGUF models are pinned by SHA256 in components.json. The Component packages workflow mirrors them in GHCR. On first publication, make each package public in GitHub package settings if required. The installer uses anonymous OCI HTTP access, not Docker, and falls back to the same locked upstream artifact. Other dependencies retain their existing installation paths until tested and licensed bundles are available.
+
+Pinned Windows x64 uv and llama.cpp archives are mirrored in GHCR as well. Other native runtime dependencies are not yet mirrored.

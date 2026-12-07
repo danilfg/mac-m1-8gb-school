@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [qwen-2B.gguf, qwen-4B.gguf, guard.gguf]
+        component: [qwen-2B.gguf, qwen-4B.gguf, guard.gguf, uv.zip, llama.zip]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import sys
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -28,7 +29,9 @@ def publish(name):
         path = Path(work)
         run("curl", "--fail", "--location", "--retry", "5", "--retry-all-errors", "--proto", "=https", "--proto-redir", "=https", "--output", str(path/name), item["source"])
         with (path/name).open("rb") as file:
-            if file.read(4) != b"GGUF":
+            if item.get("kind") == "zip":
+                if not zipfile.is_zipfile(path/name):raise ValueError("Invalid binary archive")
+            elif file.read(4) != b"GGUF":
                 raise ValueError("Invalid model")
             file.seek(0)
             if hashlib.file_digest(file, "sha256").hexdigest() != sha:
@@ -37,11 +40,19 @@ def publish(name):
             raise ValueError("Truncated model")
         for filename, key in (("LICENSE", "license_url"), ("UPSTREAM-README.md", "model_card")):
             run("curl", "--fail", "--location", "--retry", "3", "--proto", "=https", "--proto-redir", "=https", "--output", str(path/filename), item[key])
-        (path/"NOTICE.txt").write_text(f'Unmodified mirrored GGUF from {item["source"]}\nSHA256: {sha}\nLicense: {item["license"]}\n', encoding="utf-8")
-        run("oras", "push", "--image-spec", "v1.0", "--artifact-type", "application/vnd.studytutor.model.v1",
+        (path/"NOTICE.txt").write_text(f'Unmodified mirrored artifact from {item["source"]}\nSHA256: {sha}\nLicense: {item["license"]}\n', encoding="utf-8")
+        extras = []
+        if name == "uv.zip":
+            run("curl", "--fail", "--location", "--output", str(path/"LICENSE-APACHE"), "https://raw.githubusercontent.com/astral-sh/uv/0.13.10/LICENSE-APACHE")
+            extras.append("LICENSE-APACHE:text/plain")
+        if name == "llama.zip":
+            # Include all third-party notices shipped in the corresponding source tag.
+            run("curl", "--fail", "--location", "--output", str(path/"source-notices.tar.gz"), "https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12142.tar.gz")
+            extras.append("source-notices.tar.gz:application/gzip")
+        run("oras", "push", "--image-spec", "v1.0", "--artifact-type", "application/vnd.studytutor.component.v1",
             "--annotation", "org.opencontainers.image.source=https://github.com/danilfg/mac-m1-8gb-school",
-            "--annotation", "org.opencontainers.image.licenses=Apache-2.0",
-            ref, name+":application/octet-stream", "LICENSE:text/plain", "UPSTREAM-README.md:text/markdown", "NOTICE.txt:text/plain", cwd=work)
+            "--annotation", "org.opencontainers.image.licenses="+item["license"],
+            ref, name+":application/octet-stream", "LICENSE:text/plain", "UPSTREAM-README.md:text/markdown", "NOTICE.txt:text/plain", *extras, cwd=work)
         manifest = json.loads(subprocess.check_output(["oras", "manifest", "fetch", ref], text=True))
         if not any(layer.get("digest") == "sha256:"+sha for layer in manifest.get("layers", [])):
             raise ValueError("Published manifest digest mismatch")

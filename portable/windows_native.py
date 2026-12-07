@@ -89,6 +89,12 @@ def download(url,dest,log,progress,sha=None,minimum=1,update=False):
         locked=registry.component(dest.name)
         sha=locked["sha256"]
     if valid(dest):log("Cached: "+dest.name);return
+    if dest.name in ("uv.zip","llama.zip"):
+        locked=registry.component(dest.name)
+        if locked["sha256"] != sha:raise RuntimeError("Runtime lock mismatch")
+        model_transfer.download_locked(dest.name,dest,callback=lambda phase,count,total: progress(dest.name,count,total) if phase=="downloading" else None,log=log)
+        if not valid(dest):raise RuntimeError("Invalid runtime archive")
+        return
     if dest.suffix==".gguf":
         target=dest.with_name(dest.name+".download")
         model_transfer.download_locked(dest.name,target,callback=lambda phase,count,total: progress(dest.name,count,total) if phase=="downloading" else None,log=log)
