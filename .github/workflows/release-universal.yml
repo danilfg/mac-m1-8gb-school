@@ -8,6 +8,8 @@ on:
       - macos/**
       - Install*.command
       - download_model.py
+      - embedding_model.py
+      - scripts/macos_embedding_smoke.sh
       - component_registry.py
       - components.json
       - tutor.py
@@ -21,7 +23,7 @@ on:
 permissions:
   contents: read
 env:
-  RELEASE_VERSION: '0.7.0'
+  RELEASE_VERSION: '0.7.1'
 concurrency:
   group: studytutor-universal-release
   cancel-in-progress: true
@@ -110,8 +112,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish_release.sh migrate
+  macos-embedding-smoke:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install and verify document search in a clean environment
+        run: bash scripts/macos_embedding_smoke.sh
   publish-macos:
-    needs: [apple-silicon, consolidate-existing-release]
+    needs: [apple-silicon, macos-embedding-smoke, consolidate-existing-release]
     runs-on: ubuntu-24.04
     concurrency:
       group: studytutor-publish-${{ github.repository }}-${{ github.ref }}

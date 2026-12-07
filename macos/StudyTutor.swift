@@ -35,6 +35,9 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var downloadText = NSTextField(wrappingLabelWithString: "")
     var downloadBar = NSProgressIndicator()
     var progressAction = NSButton(title: "", target: nil, action: nil)
+    var diagnosticsAction = NSButton(title: "", target: nil, action: nil)
+    var diagnosticText = ""
+    var diagnosticPath: URL?
     var overallPercent = NSTextField(labelWithString: "")
     var transferPercent = NSTextField(labelWithString: "")
     var transferVolume = NSTextField(labelWithString: "")
@@ -67,7 +70,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.7.0" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.7.1" {
             let check = Process()
             check.executableURL = URL(fileURLWithPath: "/usr/bin/dsmemberutil")
             check.arguments = ["checkmembership", "-U", NSUserName(), "-G", "admin"]
@@ -81,7 +84,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch {}
             if isAdmin {
                 let alert = NSAlert()
-                alert.messageText = "StudyTutor 0.7.0"
+                alert.messageText = "StudyTutor 0.7.1"
                 alert.informativeText = "Открыть учебный чат или проверить обновления? / Open chat or check for updates?"
                 alert.addButton(withTitle: "Открыть чат / Open chat")
                 alert.addButton(withTitle: "Обновить / Update")
@@ -158,7 +161,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.7.0 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.7.1 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -325,6 +328,11 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let note = NSTextField(wrappingLabelWithString: t("При необходимости macOS покажет системное окно авторизации.", "macOS will show an authorization dialog if needed."))
         note.textColor = .secondaryLabelColor; note.font = .systemFont(ofSize: 12); add(note, 32, 106, 656, 42)
         inventoryText = NSTextView()
+        diagnosticText = ""; diagnosticPath = nil
+        diagnosticsAction.title = t("Диагностика", "Diagnostics")
+        diagnosticsAction.target = self; diagnosticsAction.action = #selector(showDiagnostics)
+        diagnosticsAction.bezelStyle = .rounded; diagnosticsAction.isHidden = true
+        add(diagnosticsAction, 32, 35, 198, 42)
         progressAction.title = t("Назад", "Back"); progressAction.target = self; progressAction.action = #selector(progressDone)
         progressAction.isEnabled = !running; progressAction.bezelStyle = .rounded
         add(progressAction, 490, 35, 198, 42)
@@ -388,10 +396,32 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    @objc func showDiagnostics() {
+        let alert = NSAlert()
+        alert.messageText = t("Подробности ошибки установки", "Installation error details")
+        alert.informativeText = diagnosticPath.map { t("Журнал сохранён: ", "Log saved: ") + $0.path } ?? t("Скопируйте диагностику для поддержки.", "Copy diagnostics for support.")
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 580, height: 250))
+        scroll.hasVerticalScroller = true; scroll.borderType = .bezelBorder
+        let view = NSTextView(frame: scroll.bounds); view.isEditable = false
+        view.isVerticallyResizable = true; view.autoresizingMask = [.width]
+        view.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        view.string = diagnosticText; scroll.documentView = view; alert.accessoryView = scroll
+        alert.addButton(withTitle: t("Скопировать", "Copy"))
+        alert.addButton(withTitle: t("Закрыть", "Close"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(diagnosticText, forType: .string)
+        }
+    }
+
     func updateProgress() {
         guard let dir = progressDir else { return }
         func read(_ file: String) -> String? { try? String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8) }
         if let status = read("exit"), let rc = Int(status.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            if let line = read("stage"), let step = Int(line.split(separator: "\t", maxSplits: 1).first ?? "") {
+                currentStage = min(step,5)
+                let completed = max(0,min(4,step-1))
+                stageBar.doubleValue = Double(completed); overallPercent.stringValue = "\(completed*20)%"
+            }
             running = false; installSucceeded = rc == 0
             progressTimer?.invalidate(); progressTimer = nil
             downloadBar.stopAnimation(nil); downloadBar.isIndeterminate = false
@@ -402,15 +432,34 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 downloadText.stringValue = t("Open WebUI готов к первичной настройке родителем.", "Open WebUI is ready for initial parent configuration.")
             } else {
                 downloadBar.doubleValue = 0
-                transferPercent.stringValue = "—"; transferSpeed.stringValue = ""; setChecklist(active: checksDone ? (lastPhase == "verifying" ? 2 : lastPhase == "installing" ? 3 : 1) : 0, failed: true)
-                stageText.stringValue = t("Установка остановлена (код \(rc))", "Installation stopped (code \(rc))")
-                downloadText.stringValue = t("Проверьте доступ к интернету и права администратора. Скачанные компоненты сохраняются. Повторите установку.", "Check your internet connection and administrator access, then retry. Downloaded components are retained.")
+                transferPercent.stringValue = "—"; transferSpeed.stringValue = ""; transferVolume.stringValue = ""
+                if currentStage > 1 { setChecklist(active: 4) }
+                else { setChecklist(active: checksDone ? (lastPhase == "verifying" ? 2 : lastPhase == "installing" ? 3 : 1) : 0, failed: true) }
+                stageText.stringValue = t("Установка остановлена • этап \(currentStage) из 5", "Installation stopped • stage \(currentStage) of 5")
+                switch currentStage {
+                case 2: downloadText.stringValue = t("Не удалось подготовить Open WebUI", "Could not prepare Open WebUI")
+                case 3: downloadText.stringValue = t("Не удалось настроить локальную учётную запись", "Could not configure local account")
+                case 4: downloadText.stringValue = t("Не удалось подготовить поиск по учебникам", "Could not prepare document search")
+                case 5: downloadText.stringValue = t("Не удалось запустить учебный чат", "Could not start the learning chat")
+                default: downloadText.stringValue = t("Не удалось установить компоненты", "Could not install components")
+                }
+                transferSpeed.stringValue = t("Скачанные файлы сохранены. Откройте диагностику или повторите.", "Downloaded files retained. Open diagnostics or retry.")
+                diagnosticsAction.isHidden = false
             }
             progressAction.title = installSucceeded ? t("Открыть чат", "Open chat") : t("Повторить", "Retry")
             progressAction.isEnabled = true
-            if rc != 0, let log = read("install.log") {
-                let lines = log.split(separator: "\n").suffix(10).joined(separator: "\n")
-                inventoryText.string = lines
+            if rc != 0 {
+                let log = read("install.log") ?? t("Системная авторизация отменена или журнал недоступен.", "Authorization cancelled or log unavailable.")
+                diagnosticText = "StudyTutor 0.7.1 • Stage \(currentStage) • Exit \(rc)\n" + log
+                // Keep diagnostics locally, never upload them automatically.
+                let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/StudyTutor")
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+                    let file = folder.appendingPathComponent("install-\(UUID().uuidString).log")
+                    try diagnosticText.write(to: file, atomically: true, encoding: .utf8)
+                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                    diagnosticPath = file
+                } catch {}
             }
             try? FileManager.default.removeItem(at: dir); progressDir = nil
             return

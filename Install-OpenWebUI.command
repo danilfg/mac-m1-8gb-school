@@ -8,6 +8,8 @@ LABEL='tech.studytutor.webui'
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 WEBUSER='_studywebui'
 source ./Install-Preflight.command
+trap 'rc=$?; printf "Installation error: line %s (exit %s)\n" "$LINENO" "$rc" >&2' ERR
+set -E
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || ( $EUID -eq 0 && "${TUTOR_GUI_AUTHORIZED:-0}" != 1 ) ]]; then
  echo 'Запустите из Terminal на Apple Silicon, под родителем, без sudo.'; exit 1
 fi
@@ -168,11 +170,15 @@ for helper in embedding_model.py component_registry.py components.json download_
 if [[ "${TUTOR_ADVANCED:-0}" == 1 ]] && embedding_ready; then
  tr_msg "Модель поиска уже установлена; пропускаем загрузку." "Document model already installed; skipping download."
 else
- if ! sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" "$VENV/bin/python" "$BASE/embedding_model.py"; then
-  embedding_ready || exit 1
+ if ! sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_DISABLE_TELEMETRY=1 "$VENV/bin/python" "$BASE/embedding_model.py"; then
+  if ! embedding_ready; then
+   tr_msg "Не удалось подготовить модель поиска по учебникам. Основная модель сохранена. Подробности в журнале." "Could not prepare the document search model. Main model retained. See diagnostics."
+   exit 1
+  fi
   tr_msg "Не удалось проверить обновление модели поиска; используется локальная копия." "Could not check the document model update; using the local copy."
  fi
 fi
+progress 5 "$(tr_msg 'Запуск и проверка служб' 'Starting and checking services')"
 sudo /usr/bin/install -o root -g wheel -m 644 webui_start.py "$BASE/webui_start.py"
 printf '%s\n' "$LANGUAGE" > "$TMP/language"
 sudo /usr/bin/install -o root -g wheel -m 644 "$TMP/language" "$BASE/language"
@@ -185,7 +191,7 @@ cat > "$TMP/webui.plist" <<EOF
 <key>UserName</key><string>$WEBUSER</string>
 <key>WorkingDirectory</key><string>$DATA</string>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>20</integer>
-<key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string>
+<key>StandardOutPath</key><string>$DATA/webui.stdout.log</string><key>StandardErrorPath</key><string>$DATA/webui.stderr.log</string>
 </dict></plist>
 EOF
 /usr/bin/plutil -lint "$TMP/webui.plist"
@@ -210,5 +216,7 @@ for i in {1..120}; do
  fi
  sleep 2
 done
-echo 'WebUI не ответил. Проверьте sudo launchctl print system/tech.studytutor.webui'
+echo 'WebUI не ответил.'
+sudo launchctl print "system/$LABEL" 2>&1 || true
+sudo /usr/bin/tail -n 40 "$DATA/webui.stderr.log" "$DATA/webui.stdout.log" 2>&1 || true
 exit 1

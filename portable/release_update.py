@@ -8,7 +8,7 @@ from pathlib import Path
 
 REPO = "danilfg/mac-m1-8gb-school"
 API = f"https://api.github.com/repos/{REPO}/releases?per_page=50"
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)$")
 
 

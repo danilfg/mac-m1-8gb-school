@@ -1,10 +1,9 @@
-"""Populate the normal HF cache, using GHCR for the large pinned embedding weights."""
+"""Install the pinned document model and verify real offline inference."""
 import hashlib
 import os
 from pathlib import Path
-import shutil
-import sys
 import tempfile
+import time
 
 from component_registry import component
 from download_model import download_locked
@@ -15,48 +14,70 @@ CONFIGS = ["1_Pooling/config.json", "config.json", "config_sentence_transformers
            "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "unigram.json"]
 
 
+def digest(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file,"sha256").hexdigest()
+
+
+def validate(model):
+    vector = model.encode(["Проверка поиска по учебникам"], show_progress_bar=False)
+    if vector.shape != (1,384):
+        raise RuntimeError("Unexpected embedding model dimension")
+
+
+def retry(action, label):
+    for attempt in range(3):
+        try:
+            return action()
+        except Exception as exc:
+            print(f"{label}: attempt {attempt+1}/3: {type(exc).__name__}: {exc}", flush=True)
+            if attempt == 2:
+                raise
+            time.sleep(2**attempt)
+
+
 def install():
     from sentence_transformers import SentenceTransformer
     from huggingface_hub import snapshot_download
     from huggingface_hub.constants import HF_HUB_CACHE
-    # Preserve the already usable model, including its vector space and cached documents.
     try:
-        SentenceTransformer(MODEL, device="cpu", local_files_only=True)
-        print("Document model already installed", flush=True)
+        validate(SentenceTransformer(MODEL, device="cpu", local_files_only=True))
+        print("Document model already installed and verified", flush=True)
         return
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"Local document model needs repair: {type(exc).__name__}: {exc}", flush=True)
     item = component("minilm.safetensors")
     revision = item["revision"]
-    snapshot = Path(snapshot_download(MODEL, revision=revision, allow_patterns=CONFIGS))
-    target = snapshot / "model.safetensors"
-    valid = False
-    if target.is_file():
-        with target.open("rb") as file:
-            valid = hashlib.file_digest(file,"sha256").hexdigest() == item["sha256"]
-    if not valid:
-        # Store large weights outside the snapshot until their checksum is confirmed.
-        cache = Path(HF_HUB_CACHE) / ("models--" + MODEL.replace("/", "--"))
-        incoming = cache / "studytutor-download"
-        incoming.mkdir(parents=True,exist_ok=True)
-        candidate = incoming / "minilm.safetensors"
+    cache = Path(HF_HUB_CACHE) / ("models--" + MODEL.replace("/", "--"))
+    incoming = cache / "studytutor-download"
+    incoming.mkdir(parents=True,exist_ok=True)
+    candidate = incoming / "minilm.safetensors"
+    # Preserve the verified weights even when tokenizer or configuration setup fails.
+    if not candidate.is_file() or digest(candidate) != item["sha256"]:
         download_locked("minilm.safetensors",candidate)
-        with candidate.open("rb") as file:
-            if hashlib.file_digest(file,"sha256").hexdigest() != item["sha256"]:
-                raise RuntimeError("Embedding checksum mismatch")
+    if digest(candidate) != item["sha256"]:
+        raise RuntimeError("Embedding checksum mismatch")
+    snapshot = Path(retry(lambda: snapshot_download(MODEL, revision=revision, allow_patterns=CONFIGS), "Document model configuration"))
+    target = snapshot / "model.safetensors"
+    if not target.is_file() or digest(target) != item["sha256"]:
+        # Atomic rename on the same filesystem, without modifying an HF cache symlink's target.
         os.replace(candidate,target)
-    # Verify an actual local inference before advertising the snapshot as main.
-    model = SentenceTransformer(str(snapshot), device="cpu", local_files_only=True)
-    vector = model.encode(["Проверка поиска по учебникам"])
-    if vector.shape != (1,384):
-        raise RuntimeError("Unexpected embedding model dimension")
+    else:
+        candidate.unlink(missing_ok=True)
+    try:
+        validate(SentenceTransformer(str(snapshot), device="cpu", local_files_only=True))
+    except Exception as exc:
+        print(f"Repairing model configuration: {type(exc).__name__}: {exc}", flush=True)
+        # Re-fetch small configuration/tokenizer files, not the already verified weights.
+        snapshot = Path(retry(lambda: snapshot_download(MODEL, revision=revision, allow_patterns=CONFIGS, force_download=True), "Repair document model configuration"))
+        validate(SentenceTransformer(str(snapshot), device="cpu", local_files_only=True))
     refs = snapshot.parent.parent / "refs"
     refs.mkdir(exist_ok=True)
     fd, temp = tempfile.mkstemp(prefix=".main-",dir=refs)
     with os.fdopen(fd,"w",encoding="ascii") as file:
         file.write(revision)
     os.replace(temp,refs/"main")
-    SentenceTransformer(MODEL,device="cpu",local_files_only=True)
+    validate(SentenceTransformer(MODEL,device="cpu",local_files_only=True))
     print("Document model ready",flush=True)
 
 
