@@ -65,9 +65,9 @@ def upstream_sha(url):
         return etag if re.fullmatch("[0-9a-f]{64}",etag) else None
     except Exception:return None
 
-def required_space(profile, extras, root=ROOT, update_models=True):
-    if not (root/"installed").exists():return (24 if profile=="2B" else 26)+int(extras[1])
-    need=2+(0 if (root/"ocr-venv"/"Scripts"/"python.exe").is_file() else 2)+(0 if model_valid(root/"private"/("mmproj-"+profile+".gguf"),600000000) else 2)
+def required_space(profile, extras, root=ROOT, update_models=True,image_mode="hybrid"):
+    if not (root/"installed").exists():return (24 if profile=="2B" else 26)+int(extras[1])-(2 if image_mode=="ocr" else 0)
+    need=2+(0 if (root/"ocr-venv"/"Scripts"/"python.exe").is_file() else 2)+(0 if image_mode=="ocr" or model_valid(root/"private"/("mmproj-"+profile+".gguf"),600000000) else 2)
     for path,extra in ((root/"uv"/"uv.exe",1),(root/"llama"/"llama-cli.exe",2),(root/"ocr"/"tesseract.exe",1),(root/"webui-venv"/"Scripts"/"python.exe",8)):
         if not path.exists():need+=extra
     for name,minimum,extra in (("qwen-"+profile+".gguf",1000000000 if profile=="2B" else 2500000000,2 if profile=="2B" else 4),("guard.gguf",400000000,1)):
@@ -171,8 +171,9 @@ def patch_webui_windows(venv,log):
     else:
         raise RuntimeError("Unexpected Open WebUI managed.py; review pinned version compatibility")
 
-def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=False,root=ROOT,update_models=True):
+def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=False,root=ROOT,update_models=True,image_mode="hybrid"):
     if not admin():raise RuntimeError("Administrator approval is required.")
+    if image_mode not in ("ocr","vision","hybrid"):raise ValueError("Invalid image mode")
     if profile not in ("2B","4B") or lang not in ("ru","en"):raise ValueError("Invalid selection")
     root=Path(root);acl(root,log)
     private=root/"private";data=root/"webui-data";cache=root/"downloads"
@@ -198,6 +199,8 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     check=subprocess.run([str(ocrpython),"-c","from importlib.metadata import version; assert version('rapidocr')=='3.10.0'; import onnxruntime,PIL"],creationflags=CREATE_NO_WINDOW,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     if check.returncode:run([uvexe,"pip","install","--python",ocrpython,"rapidocr==3.10.0","onnxruntime>=1.20,<2","pillow"],log,env)
     run([ocrpython,root/"neural_ocr.py","--install"],log,env)
+    run([ocrpython,root/"neural_ocr.py","--self-test"],log,env)
+    (root/"image-mode").write_text(image_mode,encoding="ascii")
     (data/"static").mkdir(exist_ok=True)
     binaries=root/"llama";llama=binaries/"llama-cli.exe"
     if not llama.exists():
@@ -224,7 +227,7 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     model="qwen-"+profile+".gguf"
     if not smoke:download("https://huggingface.co/unsloth/Qwen3.5-"+profile+"-GGUF/resolve/main/Qwen3.5-"+profile+"-Q4_K_M.gguf",private/model,log,progress,minimum=1000000000 if profile=="2B" else 2500000000,update=update_models)
     if not smoke:download("https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf",private/"guard.gguf",log,progress,minimum=400000000,update=update_models)
-    if not smoke and (binaries/"llama-mtmd-cli.exe").exists():
+    if not smoke and image_mode!="ocr" and (binaries/"llama-mtmd-cli.exe").exists():
         name="mmproj-"+profile+".gguf"
         download(registry.component(name)["source"],private/name,log,progress,minimum=600000000,update=update_models)
     (root/"model-name").write_text(model,encoding="utf-8")

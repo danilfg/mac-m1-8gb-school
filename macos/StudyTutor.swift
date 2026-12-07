@@ -7,6 +7,9 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var language = "ru"
     var languageMenu = NSPopUpButton()
     var modelMenu = NSPopUpButton()
+    var imageMenu = NSPopUpButton()
+    var imageLabel = NSTextField(labelWithString: "")
+    var imageChoice = 2
     var thonny = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     var vscode = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     var heading = NSTextField(labelWithString: "")
@@ -147,7 +150,10 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         label(modelLabel, 14, .semibold); add(modelLabel, 32, 435, 180, 22)
         modelMenu.target = self; modelMenu.action = #selector(changed)
         add(modelMenu, 220, 430, 465, 30)
-        label(mandatory, 13); add(mandatory, 32, 340, 650, 77)
+        label(imageLabel, 14, .semibold); add(imageLabel, 32, 396, 180, 22)
+        imageMenu.target = self; imageMenu.action = #selector(changed); add(imageMenu, 220, 392, 465, 30)
+        if existing, let mode = try? String(contentsOfFile: base + "image-mode", encoding: .utf8) { imageChoice = ["ocr","vision","hybrid"].firstIndex(of: mode.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 2 }
+        label(mandatory, 13); add(mandatory, 32, 337, 650, 53)
         label(optional, 14, .semibold); add(optional, 32, 308, 650, 25)
         thonny.state = !existing || FileManager.default.fileExists(atPath: "/Applications/Thonny.app") ? .on : .off
         vscode.state = existing && FileManager.default.fileExists(atPath: "/Applications/Visual Studio Code.app") ? .on : .off
@@ -189,6 +195,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func changed() {
         language = languageMenu.indexOfSelectedItem == 1 ? "en" : "ru"
+        if imageMenu.indexOfSelectedItem >= 0 { imageChoice = imageMenu.indexOfSelectedItem }
         refresh()
     }
 
@@ -203,13 +210,17 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         modelMenu.addItems(withTitles: [t("2B — экономная · ~1,3 ГБ", "2B — lightweight · ~1.3 GB"), t("4B — ~2,8 ГБ · RAM от 16 ГБ", "4B — ~2.8 GB · 16 GB RAM recommended")])
         modelMenu.selectItem(at: min(selected, existing ? 2 : 1))
         let is4B = selected == (existing ? 2 : 1)
+        imageLabel.stringValue = t("Анализ фото", "Photo analysis")
+        imageMenu.removeAllItems()
+        imageMenu.addItems(withTitles: [t("Экономичный — нейросетевое OCR", "Lightweight — neural OCR"), t("Интеллектуальный — Qwen Vision", "Intelligent — Qwen Vision"), t("Комбинированный — OCR + Vision", "Combined — OCR + Vision")])
+        imageMenu.selectItem(at: imageChoice)
         advanced.title = t("Расширенная установка — выбор обновляемых компонентов", "Advanced setup — choose components to update")
         mandatory.stringValue = t("Обязательные компоненты\nOpen WebUI • llama.cpp • Qwen3Guard (~0,5 ГБ)\nПоиск по PDF • нейросетевое OCR • Qwen Vision",
                                   "Required components\nOpen WebUI • llama.cpp • Qwen3Guard (~0.5 GB)\nPDF search • neural OCR • Qwen Vision")
         optional.stringValue = t("Дополнительные приложения", "Optional applications")
         thonny.title = t("Thonny — изучение Python · ~0,3–0,5 ГБ", "Thonny — learn Python · ~0.3–0.5 GB")
         vscode.title = t("VS Code — программирование · ~0,5–1 ГБ", "VS Code — coding · ~0.5–1 GB")
-        let need = (is4B ? 26 : 24) + (vscode.state == .on ? 1 : 0)
+        let need = (is4B ? 26 : 24) - (imageChoice == 0 ? 2 : 0) + (vscode.state == .on ? 1 : 0)
         disk.stringValue = t("Свободно: \(freeGiB) ГиБ   /   Рекомендуется: \(need) ГиБ",
                              "Available: \(freeGiB) GiB   /   Recommended: \(need) GiB")
         detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Прогресс — в этом окне. macOS покажет стандартное окно подтверждения администратора.",
@@ -248,7 +259,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let index = modelMenu.indexOfSelectedItem
         let profile = existing && index == 0 ? "AUTO" : (index == (existing ? 2 : 1) ? "4B" : "2B")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("StudyTutor-\(UUID().uuidString)", isDirectory: true)
-        let command = "umask 022; TUTOR_GUI_AUTHORIZED=1 TUTOR_INSTALL_USER=\(quote(NSUserName())) HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_ADVANCED=\(advanced.state == .on ? 1 : 0) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path)) </dev/null > \(quote(dir.appendingPathComponent("install.log").path)) 2>&1"
+        let command = "umask 022; TUTOR_GUI_AUTHORIZED=1 TUTOR_INSTALL_USER=\(quote(NSUserName())) HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_IMAGE_MODE=\(["ocr","vision","hybrid"][imageChoice]) TUTOR_ADVANCED=\(advanced.state == .on ? 1 : 0) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path)) </dev/null > \(quote(dir.appendingPathComponent("install.log").path)) 2>&1"
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             progressDir = dir

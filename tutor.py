@@ -137,11 +137,12 @@ def extract(data):
             p=p.with_suffix(".png" if raw.startswith(b"\x89PNG") else ".jpg")
             p.write_bytes(raw)
             text=""
+            mode=os.environ.get("TUTOR_IMAGE_MODE") or ((BASE/"image-mode").read_text().strip() if (BASE/"image-mode").is_file() else "hybrid")
             try:
-                text=image_analysis.ocr(BASE,p)
+                if mode!="vision":text=image_analysis.ocr(BASE,p)
             except (OSError,ValueError,subprocess.SubprocessError):
                 pass
-            if not text:
+            if not text and mode!="vision":
                 # Legacy OCR remains available if the neural runtime is unavailable.
                 try:
                     proc=subprocess.run([os.environ.get('TUTOR_OCR',str(BIN/'tesseract')),str(p),'stdout','-l','rus+eng','--psm','6'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=90)
@@ -156,9 +157,13 @@ def extract(data):
             projector=PRIVATE/("mmproj-4B.gguf" if actual=="qwen-4B.gguf" else "mmproj-2B.gguf")
             description=""
             try:
-                description=image_analysis.vision(BIN/("llama-mtmd-cli.exe" if os.name=="nt" else "llama-mtmd-cli"),model,projector,p,os.getenv("TUTOR_GPU","99"))
+                if mode!="ocr":description=image_analysis.vision(BIN/("llama-mtmd-cli.exe" if os.name=="nt" else "llama-mtmd-cli"),model,projector,p,os.getenv("TUTOR_GPU","99"))
             except (OSError,ValueError,subprocess.SubprocessError):
                 pass
+            if not description and mode=="vision":
+                try:text=image_analysis.ocr(BASE,p)
+                except (OSError,ValueError,subprocess.SubprocessError):pass
+                if text and not permitted(text):raise ValueError(REFUSAL)
             if description and not permitted(description): raise ValueError(REFUSAL)
             text=("\n".join(part for part in (text,("Описание изображения (может содержать ошибки):\n"+description) if description else "") if part)).strip()
             if not text:raise ValueError("Не удалось распознать изображение. Попробуй более чёткое фото.")

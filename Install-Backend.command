@@ -81,7 +81,9 @@ sudo /usr/bin/install -d -o root -g wheel -m 755 "$BASE"
 sudo /usr/bin/install -d -o "$SVC" -g staff -m 700 "$BASE/private"
 download "qwen-$PROFILE.gguf" "https://huggingface.co/unsloth/Qwen3.5-$PROFILE-GGUF/resolve/main/Qwen3.5-$PROFILE-Q4_K_M.gguf" "$MODEL_MIN"
 download guard.gguf 'https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf' 400000000
-if [[ -x /opt/homebrew/bin/llama-mtmd-cli ]]; then
+if [[ "${TUTOR_IMAGE_MODE:-hybrid}" == ocr ]]; then
+ echo "Neural OCR only"
+elif [[ -x /opt/homebrew/bin/llama-mtmd-cli ]]; then
  download "mmproj-$PROFILE.gguf" "https://huggingface.co/unsloth/Qwen3.5-$PROFILE-GGUF/resolve/main/mmproj-F16.gguf" 600000000
 else echo 'Vision CLI unavailable; neural OCR remains available'; fi
 sudo /usr/bin/install -o root -g wheel -m 644 image_analysis.py "$BASE/image_analysis.py"
@@ -110,7 +112,7 @@ cat > "$TMP/service.plist" <<EOF
 <key>ProgramArguments</key><array><string>$PYTHON</string><string>-B</string><string>$BASE/$ENTRY</string></array>
 <key>UserName</key><string>$SVC</string>
 <key>WorkingDirectory</key><string>$BASE</string>
-<key>EnvironmentVariables</key><dict><key>HOME</key><string>$BASE/private</string><key>TUTOR_GPU</key><string>99</string><key>TUTOR_LANG</key><string>${TUTOR_LANG:-ru}</string></dict>
+<key>EnvironmentVariables</key><dict><key>HOME</key><string>$BASE/private</string><key>TUTOR_GPU</key><string>99</string><key>TUTOR_LANG</key><string>${TUTOR_LANG:-ru}</string><key>TUTOR_IMAGE_MODE</key><string>${TUTOR_IMAGE_MODE:-hybrid}</string></dict>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>15</integer>
 <key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string>
 </dict></plist>

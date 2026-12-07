@@ -60,6 +60,12 @@ class Wizard:
             try:current=(windows_native.ROOT/"model-name").read_text().strip()
             except OSError:pass
         self.profile=tk.StringVar(value="4B" if current=="qwen-4B.gguf" or (not self.existing and self.memory and self.memory>=16) else "2B")
+        self.image_mode=tk.StringVar(value="hybrid")
+        if self.existing:
+            try:
+                saved=(windows_native.ROOT/"image-mode").read_text().strip()
+                if saved in ("ocr","vision","hybrid"):self.image_mode.set(saved)
+            except OSError:pass
         self.advanced=tk.BooleanVar(value=False)
         self.update_models=tk.BooleanVar(value=True)
         self.thonny=tk.BooleanVar(value=True)
@@ -86,7 +92,13 @@ class Wizard:
         self.models=[]
         for value in ("2B","4B"):
             btn=ttk.Radiobutton(model_box,text=value,variable=self.profile,value=value,command=self.refresh);btn.pack(side="left",padx=(0,12));self.models.append(btn)
-        self.mandatory=ttk.Label(self.frame,wraplength=680);self.mandatory.grid(row=4,column=0,columnspan=2,sticky="w",pady=10)
+        photo=ttk.Frame(self.frame);photo.grid(row=4,column=0,columnspan=2,sticky="ew",pady=4)
+        self.mandatory=ttk.Label(photo,wraplength=680);self.mandatory.pack(anchor="w")
+        choices=ttk.Frame(photo);choices.pack(anchor="w",pady=3)
+        self.photo_label=ttk.Label(choices);self.photo_label.pack(side="left",padx=(0,12))
+        self.photo_choices=[]
+        for mode in ("ocr","vision","hybrid"):
+            choice=ttk.Radiobutton(choices,variable=self.image_mode,value=mode,command=self.refresh);choice.pack(side="left",padx=(0,10));self.photo_choices.append(choice)
         extras=ttk.Frame(self.frame);extras.grid(row=5,column=0,columnspan=2,sticky="w")
         self.thonny_box=ttk.Checkbutton(extras,variable=self.thonny,command=self.refresh);self.thonny_box.pack(side="left",padx=(0,16))
         self.vscode_box=ttk.Checkbutton(extras,variable=self.vscode,command=self.refresh);self.vscode_box.pack(side="left")
@@ -109,13 +121,15 @@ class Wizard:
         self.refresh();root.after(100,self.poll)
 
     def t(self,ru,en): return en if self.lang.get()=="English" else ru
-    def need(self): return windows_native.required_space(self.profile.get(),(self.thonny.get(),self.vscode.get()),update_models=(not self.advanced.get() or self.update_models.get()))
+    def need(self): return windows_native.required_space(self.profile.get(),(self.thonny.get(),self.vscode.get()),update_models=(not self.advanced.get() or self.update_models.get()),image_mode=self.image_mode.get())
     def refresh(self):
         self.heading.configure(text=self.t("Установка ИИ-репетитора","Install StudyTutor"))
         hardware=platform.system()+" "+platform.machine()+" • "+str(self.memory or "?")+" GiB RAM • CPU"
         self.subtitle.configure(text=self.t("Open WebUI • локальная учёба и программирование • "+hardware,"Open WebUI • local learning and coding • "+hardware))
         self.language_label.configure(text=self.t("Язык","Language"))
         self.model_label.configure(text=self.t("Модель","Model"))
+        self.photo_label.configure(text=self.t("Анализ фото","Photo analysis"))
+        for choice,label in zip(self.photo_choices,[self.t("Экономичный OCR","Lightweight OCR"),"Qwen Vision",self.t("OCR + Vision","OCR + Vision")]):choice.configure(text=label)
         self.models[0].configure(text=self.t("2B (~1,3 ГБ)","2B (~1.3 GB)"))
         self.models[1].configure(text=self.t("4B (~2,8 ГБ; RAM 16 ГБ)","4B (~2.8 GB; 16 GB RAM)"))
         low=self.profile.get()=="4B" and (self.memory is None or self.memory<16)
@@ -187,9 +201,9 @@ class Wizard:
         lang="en" if self.lang.get()=="English" else "ru"
         profile=self.profile.get();extras=(self.thonny.get(),self.vscode.get())
         self.password.set("");self.busy=True;self.install_btn.configure(state="disabled")
-        threading.Thread(target=self.worker,args=(lang,profile,email,password,extras,not self.advanced.get() or self.update_models.get(),not self.advanced.get()),daemon=True).start()
+        threading.Thread(target=self.worker,args=(lang,profile,email,password,extras,not self.advanced.get() or self.update_models.get(),not self.advanced.get(),self.image_mode.get()),daemon=True).start()
 
-    def worker(self,lang,profile,email,password,extras,update_models,check_release):
+    def worker(self,lang,profile,email,password,extras,update_models,check_release,image_mode):
         def log(s):self.events.put(("log",s.replace(password,"[redacted]") if password else s))
         ok=False
         try:
@@ -203,7 +217,7 @@ class Wizard:
                     subprocess.Popen([str(update),"--setup","--from-update"])
                     self.events.put(("handoff",True));return
                 shutil.rmtree(work,ignore_errors=True)
-            windows_native.install(BASE,profile,lang,email,password,extras,log,lambda n,s:self.events.put(("stage",(n,s))),lambda name,n,total:self.events.put(("download",(name,n,total))),update_models=update_models)
+            windows_native.install(BASE,profile,lang,email,password,extras,log,lambda n,s:self.events.put(("stage",(n,s))),lambda name,n,total:self.events.put(("download",(name,n,total))),update_models=update_models,image_mode=image_mode)
             ok=True
         except Exception as exc:log(("Error: " if lang=="en" else "Ошибка: ")+str(exc))
         finally:self.events.put(("done",ok))

@@ -35,6 +35,27 @@ def offline():
     socket.getaddrinfo = denied
 
 
+def fixture(path, text):
+    from PIL import Image, ImageDraw, ImageFont
+    candidates = [Path("/System/Library/Fonts/Supplemental/Arial.ttf"), Path("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"), Path("C:/Windows/Fonts/arial.ttf"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")]
+    font_path = next(p for p in candidates if p.is_file())
+    image = Image.new("RGB",(1100,230),"white")
+    ImageDraw.Draw(image).text((40,50),text,fill="black",font=ImageFont.truetype(str(font_path),64))
+    image.save(path)
+
+
+def self_test():
+    import tempfile
+    with tempfile.TemporaryDirectory() as work:
+        for index,text in enumerate(("Математика 42","English 42")):
+            path=Path(work)/f"test-{index}.png"
+            fixture(path,text)
+            got=recognize(path)
+            print("OCR:",got,flush=True)
+            if text.casefold() not in got.casefold():
+                raise RuntimeError("Neural OCR test failed: "+text)
+
+
 def recognize(path):
     offline()
     from PIL import Image, ImageOps
@@ -70,7 +91,9 @@ def recognize(path):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--install",action="store_true")
+    parser.add_argument("--self-test",action="store_true")
     parser.add_argument("image",nargs="?")
     args=parser.parse_args()
     if args.install: install()
+    elif args.self_test: self_test()
     else: print(json.dumps({"text":recognize(args.image)},ensure_ascii=True))

@@ -88,7 +88,9 @@ backend_ready || backend=1
 webui_ready || webui=1
 if model_needs_download "qwen-$PROFILE.gguf" "$(model_minimum "$PROFILE")"; then main=1; fi
 if model_needs_download guard.gguf 400000000; then guard=1; fi
-vision=0; if model_needs_download "mmproj-$PROFILE.gguf" 600000000; then vision=2; fi
+export TUTOR_IMAGE_MODE="${TUTOR_IMAGE_MODE:-hybrid}"
+case "$TUTOR_IMAGE_MODE" in ocr|vision|hybrid) ;; *) exit 1;; esac
+vision=0; if [[ "$TUTOR_IMAGE_MODE" != ocr ]] && model_needs_download "mmproj-$PROFILE.gguf" 600000000; then vision=2; fi
 ocr=0; [[ -x "$BASE/ocr-venv/bin/python" ]] || ocr=2
 embedding_ready || embedding=1
 for app in $CASKS; do cask_has "$app" || ide=$((ide+1)); done
@@ -136,6 +138,10 @@ if [[ ! -x "$OCRVENV/bin/python" ]] || ! "$OCRVENV/bin/python" -c 'from importli
  sudo /bin/chmod -R go-w "$OCRVENV"
 fi
 sudo "$OCRVENV/bin/python" "$BASE/neural_ocr.py" --install
+sudo -u _studytutor "$OCRVENV/bin/python" "$BASE/neural_ocr.py" --self-test
+printf '%s\n' "$TUTOR_IMAGE_MODE" | sudo /usr/bin/tee "$BASE/image-mode" >/dev/null
+sudo /usr/sbin/chown root:wheel "$BASE/image-mode"
+sudo /bin/chmod 644 "$BASE/image-mode"
 tr_msg '[3/5] Локальная учётная запись и настройки' '[3/5] Local service account and configuration'
 progress 3 "$(tr_msg 'Локальная учётная запись родителя' 'Local parent account')"
 if ! /usr/bin/id "$WEBUSER" >/dev/null 2>&1; then
