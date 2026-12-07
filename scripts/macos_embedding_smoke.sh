@@ -15,3 +15,22 @@ assert model.encode(["Проверка поиска по учебникам"]).s
 print("Offline inference verified")
 PY
 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$WORK/venv/bin/python" embedding_model.py
+
+# Test the actual WebUI entry point with the same environment and pinned dependencies.
+mkdir -p "$WORK/webui-data"
+mv "$WORK/hf" "$WORK/webui-data/hf"
+ln -s "$WORK/venv" "$WORK/webui-venv"
+cp webui_start.py "$WORK/webui_start.py"
+"$WORK/webui-venv/bin/python" "$WORK/webui_start.py" > "$WORK/webui.log" 2>&1 &
+SERVER_PID=$!
+trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+for i in {1..120}; do
+ if /usr/bin/curl -fsS --max-time 2 http://127.0.0.1:8080/health >/dev/null 2>&1; then
+  echo "Open WebUI health endpoint verified on macOS"
+  exit 0
+ fi
+ if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
+ sleep 2
+done
+tail -n 100 "$WORK/webui.log"
+exit 1

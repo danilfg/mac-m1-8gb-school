@@ -52,15 +52,24 @@ def install():
     incoming = cache / "studytutor-download"
     incoming.mkdir(parents=True,exist_ok=True)
     candidate = incoming / "minilm.safetensors"
-    # Preserve the verified weights even when tokenizer or configuration setup fails.
-    if not candidate.is_file() or digest(candidate) != item["sha256"]:
-        download_locked("minilm.safetensors",candidate)
-    if digest(candidate) != item["sha256"]:
-        raise RuntimeError("Embedding checksum mismatch")
-    snapshot = Path(retry(lambda: snapshot_download(MODEL, revision=revision, allow_patterns=CONFIGS), "Document model configuration"))
+    existing_weights = cache / "snapshots" / revision / "model.safetensors"
+    # Reuse verified weights in either the snapshot or the persistent download cache.
+    have_weights = existing_weights.is_file() and digest(existing_weights) == item["sha256"]
+    if not have_weights:
+        if not candidate.is_file() or digest(candidate) != item["sha256"]:
+            download_locked("minilm.safetensors",candidate)
+        if digest(candidate) != item["sha256"]:
+            raise RuntimeError("Embedding checksum mismatch")
+    try:
+        snapshot = Path(snapshot_download(MODEL, revision=revision, allow_patterns=CONFIGS, local_files_only=True))
+        if not all((snapshot / path).is_file() for path in CONFIGS):
+            raise FileNotFoundError("Incomplete cached configuration")
+    except Exception:
+        snapshot = Path(retry(lambda: snapshot_download(MODEL, revision=revision, allow_patterns=CONFIGS), "Document model configuration"))
     target = snapshot / "model.safetensors"
     if not target.is_file() or digest(target) != item["sha256"]:
-        # Atomic rename on the same filesystem, without modifying an HF cache symlink's target.
+        if not candidate.is_file():
+            raise RuntimeError("Verified weights missing from model cache")
         os.replace(candidate,target)
     else:
         candidate.unlink(missing_ok=True)
