@@ -193,6 +193,7 @@ for i in {1..120}; do
   progress 6 "$(tr_msg 'Установка завершена' 'Installation complete')"
   printf '%s\n' "$STUDYTUTOR_VERSION" > "$TMP/installed"
   sudo /usr/bin/install -o root -g wheel -m 644 "$TMP/installed" "$BASE/installed"
+  for name in "qwen-$PROFILE.gguf" guard.gguf; do sudo /bin/rm -f "$BASE/private/$name.previous" "$BASE/private/$name.new"; done
   if [[ "$TUTOR_UPDATE_TOOLS" == 1 ]]; then HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" cleanup llama.cpp python python@3.12 uv poppler tesseract tesseract-lang || true; fi
   /usr/bin/open -a Safari http://127.0.0.1:8080/
   exit 0

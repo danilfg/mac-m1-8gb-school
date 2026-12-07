@@ -23,6 +23,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 for f in Install.command Install-OpenWebUI.command Install-Backend.command Install-Preflight.command Install-VSCode.command tutor.py gateway.py webui_start.py index.html README.md; do cp "$f" "$APP/Contents/Resources/"; done
+cp portable/release_update.py macos/Update.command "$APP/Contents/Resources/"
 cp vscode/package.json vscode/extension.js "$APP/Contents/Resources/vscode/"
 chmod +x "$APP"/Contents/Resources/*.command
 plutil -lint "$APP/Contents/Info.plist"

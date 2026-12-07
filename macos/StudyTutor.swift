@@ -46,9 +46,41 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
         if !demo && !args.contains("--setup") && installedVersion == "0.6.1" {
-            NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8080/")!)
-            NSApp.terminate(nil)
-            return
+            let check = Process()
+            check.executableURL = URL(fileURLWithPath: "/usr/bin/dsmemberutil")
+            check.arguments = ["checkmembership", "-U", NSUserName(), "-G", "admin"]
+            let pipe = Pipe(); check.standardOutput = pipe; check.standardError = Pipe()
+            var isAdmin = false
+            do {
+                try check.run()
+                check.waitUntilExit()
+                let result = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                isAdmin = result.contains("is a member")
+            } catch {}
+            if isAdmin {
+                let alert = NSAlert()
+                alert.messageText = "StudyTutor 0.6.1"
+                alert.informativeText = "Открыть учебный чат или проверить обновления? / Open chat or check for updates?"
+                alert.addButton(withTitle: "Открыть чат / Open chat")
+                alert.addButton(withTitle: "Обновить / Update")
+                alert.addButton(withTitle: "Расширенная установка / Advanced")
+                NSApp.activate(ignoringOtherApps: true)
+                let response = alert.runModal()
+                if response == .alertSecondButtonReturn {
+                    if let resource = Bundle.main.resourceURL?.appendingPathComponent("Update.command") {
+                        NSWorkspace.shared.open(resource)
+                    }
+                    NSApp.terminate(nil); return
+                }
+                if response != .alertThirdButtonReturn {
+                    NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8080/")!)
+                    NSApp.terminate(nil); return
+                }
+                advanced.state = .on
+            } else {
+                NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8080/")!)
+                NSApp.terminate(nil); return
+            }
         }
         let bytes = (try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         freeGiB = demo ? 87 : Int(bytes / 1073741824)

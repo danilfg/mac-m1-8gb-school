@@ -46,6 +46,9 @@ download() {
  actual=$(/usr/bin/shasum -a 256 "$TMP/$name" | /usr/bin/awk '{print $1}')
  [[ -z "$expected" || "$actual" == "$expected" ]] || { echo "Model checksum mismatch"; return 1; }
  sudo /usr/bin/install -o "$SVC" -g staff -m 400 "$TMP/$name" "$BASE/private/$name.new"
+ if model_valid "$BASE/private/$name" "$minimum" && ! sudo test -e "$BASE/private/$name.previous"; then
+  sudo /bin/ln "$BASE/private/$name" "$BASE/private/$name.previous"
+ fi
  sudo /bin/mv -f "$BASE/private/$name.new" "$BASE/private/$name"
  rm -f "$TMP/$name"
 }
