@@ -60,7 +60,7 @@ def recognize(path):
     offline()
     from PIL import Image, ImageOps
     import numpy as np
-    from rapidocr import RapidOCR
+    from rapidocr import RapidOCR, EngineType, LangDet, LangCls, LangRec, ModelType, OCRVersion
     Image.MAX_IMAGE_PIXELS = 20_000_000
     with Image.open(path) as source:
         if source.width * source.height > 20_000_000:
@@ -69,12 +69,12 @@ def recognize(path):
         image.thumbnail((2200,2200))
         pixels = np.asarray(image)[:,:,::-1].copy()
     results=[]
-    for lang, name in (("cyrillic","ocr-ru.onnx"),("en","ocr-en.onnx")):
+    for lang, name in ((LangRec.CYRILLIC,"ocr-ru.onnx"),(LangRec.EN,"ocr-en.onnx")):
         engine = RapidOCR(params={
             "Global.log_level":"error", "Global.text_score":0.0,
-            "Det.model_path":str(MODELS/"ocr-det.onnx"),"Det.ocr_version":"PP-OCRv5","Det.model_type":"mobile",
-            "Cls.model_path":str(MODELS/"ocr-cls.onnx"),"Cls.ocr_version":"PP-OCRv4","Cls.model_type":"mobile",
-            "Rec.model_path":str(MODELS/name),"Rec.lang_type":lang,"Rec.ocr_version":"PP-OCRv5","Rec.model_type":"mobile",
+            "Det.model_path":str(MODELS/"ocr-det.onnx"),"Det.engine_type":EngineType.ONNXRUNTIME,"Det.lang_type":LangDet.CH,"Det.ocr_version":OCRVersion.PPOCRV5,"Det.model_type":ModelType.MOBILE,
+            "Cls.model_path":str(MODELS/"ocr-cls.onnx"),"Cls.engine_type":EngineType.ONNXRUNTIME,"Cls.lang_type":LangCls.CH,"Cls.ocr_version":OCRVersion.PPOCRV4,"Cls.model_type":ModelType.MOBILE,
+            "Rec.model_path":str(MODELS/name),"Rec.engine_type":EngineType.ONNXRUNTIME,"Rec.lang_type":lang,"Rec.ocr_version":OCRVersion.PPOCRV5,"Rec.model_type":ModelType.MOBILE,
             "EngineConfig.onnxruntime.intra_op_num_threads":2,"EngineConfig.onnxruntime.inter_op_num_threads":1})
         out=engine(pixels)
         results.append(list(zip(out.txts if out.txts is not None else [],out.scores if out.scores is not None else [])))
