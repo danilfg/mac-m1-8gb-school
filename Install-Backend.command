@@ -5,16 +5,18 @@ BASE='/Library/Application Support/StudyTutor'
 PLIST='/Library/LaunchDaemons/tech.studytutor.local.plist'
 LABEL='tech.studytutor.local'
 SVC='_studytutor'
+source ./Install-Preflight.command
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || $EUID -eq 0 ]]; then echo 'Запусти в нативном Terminal на Apple Silicon из аккаунта администратора, без sudo.'; exit 1; fi
 sudo -v
 if [[ ! -x /opt/homebrew/bin/brew ]]; then
  echo 'Homebrew может запросить установку Command Line Tools.'
  /bin/bash -c "$(/usr/bin/curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 fi
-BREW=/opt/homebrew/bin/brew
-"$BREW" install llama.cpp python poppler tesseract tesseract-lang
+ensure_formulae llama.cpp python poppler tesseract tesseract-lang
 for app in ${TUTOR_APPS-thonny visual-studio-code}; do
- "$BREW" install --cask "$app" || echo "Не удалось установить $app; установи вручную."
+ if cask_has "$app"; then
+  if [[ "${TUTOR_UPDATE_TOOLS:-0}" == 1 ]] && "$BREW" list --cask --versions "$app" >/dev/null 2>&1; then HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$BREW" upgrade --cask "$app"; else echo "Already installed: $app"; fi
+ else HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$BREW" install --cask "$app" || echo "Не удалось установить $app; установи вручную."; fi
 done
 LLAMA=/opt/homebrew/bin/llama-cli
 PYTHON=/opt/homebrew/bin/python3
@@ -25,7 +27,9 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 download() {
  local name="$1" url="$2" minimum="$3"
- if sudo test -s "$BASE/private/$name"; then return; fi
+ local expected actual
+ if ! model_needs_download "$name" "$minimum"; then echo "Already installed: $name"; return; fi
+ expected=$(remote_sha "$url" || true)
  echo "Скачивание $name"
  if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then
   printf '%s\t%s\n' "$name" "$TMP/$name" > "$TUTOR_PROGRESS_DIR/download"
@@ -38,14 +42,16 @@ download() {
  else
   /usr/bin/curl --progress-bar --fail --location --retry 3 --proto '=https' --proto-redir '=https' -o "$TMP/$name" "$url"
  fi
- [[ $(/usr/bin/stat -f %z "$TMP/$name") -gt "$minimum" && $(/usr/bin/head -c 4 "$TMP/$name") == GGUF ]]
+ [[ $(/usr/bin/stat -f %z "$TMP/$name") -gt "$minimum" && $(/usr/bin/head -c 4 "$TMP/$name") == GGUF ]] || return 1
+ actual=$(/usr/bin/shasum -a 256 "$TMP/$name" | /usr/bin/awk '{print $1}')
+ [[ -z "$expected" || "$actual" == "$expected" ]] || { echo "Model checksum mismatch"; return 1; }
+ sudo /usr/bin/install -o "$SVC" -g staff -m 400 "$TMP/$name" "$BASE/private/$name.new"
+ sudo /bin/mv -f "$BASE/private/$name.new" "$BASE/private/$name"
+ rm -f "$TMP/$name"
 }
 PROFILE="${TUTOR_PROFILE:-4B}"
 case "$PROFILE" in 2B) MODEL_MIN=1000000000;; 4B) MODEL_MIN=2500000000;; *) echo 'Неизвестный профиль'; exit 1;; esac
-download "qwen-$PROFILE.gguf" "https://huggingface.co/unsloth/Qwen3.5-$PROFILE-GGUF/resolve/main/Qwen3.5-$PROFILE-Q4_K_M.gguf" "$MODEL_MIN"
-download guard.gguf 'https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf' 400000000
 sudo -v
-sudo launchctl bootout "system/$LABEL" 2>/dev/null || true
 if ! /usr/bin/id "$SVC" >/dev/null 2>&1; then
  USED=$(/usr/bin/dscl . -list /Users UniqueID | /usr/bin/awk '{print $NF}')
  UID_NEW=''
@@ -62,6 +68,9 @@ if ! /usr/bin/id "$SVC" >/dev/null 2>&1; then
 fi
 sudo /usr/bin/install -d -o root -g wheel -m 755 "$BASE"
 sudo /usr/bin/install -d -o "$SVC" -g staff -m 700 "$BASE/private"
+download "qwen-$PROFILE.gguf" "https://huggingface.co/unsloth/Qwen3.5-$PROFILE-GGUF/resolve/main/Qwen3.5-$PROFILE-Q4_K_M.gguf" "$MODEL_MIN"
+download guard.gguf 'https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf' 400000000
+sudo launchctl bootout "system/$LABEL" 2>/dev/null || true
 sudo /usr/bin/install -o root -g wheel -m 644 tutor.py "$BASE/tutor.py"
 sudo /usr/bin/install -o root -g wheel -m 644 index.html "$BASE/index.html"
 sudo /usr/bin/install -d -o root -g wheel -m 755 "$BASE/vscode"
@@ -69,7 +78,6 @@ sudo /usr/bin/install -o root -g wheel -m 644 vscode/package.json "$BASE/vscode/
 sudo /usr/bin/install -o root -g wheel -m 644 vscode/extension.js "$BASE/vscode/extension.js"
 sudo /usr/bin/install -o root -g wheel -m 755 Install-VSCode.command "$BASE/Install-VSCode.command"
 for name in "qwen-$PROFILE.gguf" guard.gguf; do
- if [[ -f "$TMP/$name" ]]; then sudo /usr/bin/install -o "$SVC" -g staff -m 400 "$TMP/$name" "$BASE/private/$name"; fi
  sudo /usr/sbin/chown "$SVC":staff "$BASE/private/$name"
  sudo /bin/chmod 400 "$BASE/private/$name"
 done

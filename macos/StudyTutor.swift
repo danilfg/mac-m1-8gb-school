@@ -19,6 +19,8 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var detail = NSTextField(wrappingLabelWithString: "")
     var install = NSButton(title: "", target: nil, action: nil)
     var freeGiB: Int = 0
+    var existing = false
+    var advanced = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     var ramGiB: Int = Int(ProcessInfo.processInfo.physicalMemory / 1073741824)
     var progressView: NSView?
     var stageText = NSTextField(wrappingLabelWithString: "")
@@ -40,8 +42,10 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let i = args.firstIndex(of: "--screenshots"), i + 1 < args.count {
             demo = true; screenshotFolder = args[i + 1]
         }
-        if !demo && !args.contains("--setup") &&
-            FileManager.default.fileExists(atPath: "/Library/Application Support/StudyTutor/installed") {
+        let base = "/Library/Application Support/StudyTutor/"
+        existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
+        let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !demo && !args.contains("--setup") && installedVersion == "0.6.1" {
             NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8080/")!)
             NSApp.terminate(nil)
             return
@@ -85,11 +89,12 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let separator = NSBox(frame: NSRect(x: 32, y: 222, width: 650, height: 1))
         separator.boxType = .separator; content.addSubview(separator)
         label(disk, 19, .semibold); add(disk, 32, 157, 650, 57)
-        label(detail, 13); detail.textColor = .secondaryLabelColor; add(detail, 32, 95, 650, 60)
+        label(detail, 13); detail.textColor = .secondaryLabelColor; add(detail, 32, 100, 650, 55)
+        advanced.target = self; advanced.action = #selector(changed); add(advanced, 32, 76, 650, 24)
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.6.0 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.6.1 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -122,49 +127,57 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         langLabel.stringValue = t("Язык интерфейса", "Interface language")
         modelLabel.stringValue = t("Основная модель", "Main model")
         modelMenu.removeAllItems()
+        if existing { modelMenu.addItem(withTitle: t("Текущая модель — сохранить", "Keep current model")) }
         modelMenu.addItems(withTitles: [t("2B — экономная · ~1,3 ГБ", "2B — lightweight · ~1.3 GB"), t("4B — ~2,8 ГБ · RAM от 16 ГБ", "4B — ~2.8 GB · 16 GB RAM recommended")])
-        modelMenu.selectItem(at: min(selected, 1))
+        modelMenu.selectItem(at: min(selected, existing ? 2 : 1))
+        let is4B = selected == (existing ? 2 : 1)
+        advanced.title = t("Расширенная установка — выбор обновляемых компонентов", "Advanced setup — choose components to update")
         mandatory.stringValue = t("Обязательные компоненты\nOpen WebUI • llama.cpp • Qwen3Guard (~0,5 ГБ)\nПоиск по PDF • OCR фотографий • локальные службы",
                                   "Required components\nOpen WebUI • llama.cpp • Qwen3Guard (~0.5 GB)\nPDF search • photo OCR • local services")
         optional.stringValue = t("Дополнительные приложения", "Optional applications")
         thonny.title = t("Thonny — изучение Python · ~0,3–0,5 ГБ", "Thonny — learn Python · ~0.3–0.5 GB")
         vscode.title = t("VS Code — программирование · ~0,5–1 ГБ", "VS Code — coding · ~0.5–1 GB")
-        let need = (selected == 1 ? 22 : 20) + (vscode.state == .on ? 1 : 0)
+        let need = (is4B ? 22 : 20) + (vscode.state == .on ? 1 : 0)
         disk.stringValue = t("Свободно: \(freeGiB) ГиБ   /   Рекомендуется: \(need) ГиБ",
                              "Available: \(freeGiB) GiB   /   Recommended: \(need) GiB")
         detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Прогресс — в этом окне. Системный пароль sudo может запрашиваться в Terminal.",
                                "Sizes are estimates including caches and temporary files. Progress appears here. Terminal may ask for the macOS administrator password.")
-        if selected == 1 && ramGiB < 16 {
+        if existing {
+            disk.stringValue = t("Свободно: \(freeGiB) ГиБ • проверка компонентов перед обновлением", "Available: \(freeGiB) GiB • checking installed components before update")
+            detail.stringValue = t("Обнаружена предыдущая установка. Точный запас и версии будут проверены после системного пароля.", "Previous installation detected. Additional space and versions are checked after administrator approval.")
+        }
+        if is4B && ramGiB < 16 {
             detail.stringValue = t("Для Qwen3.5 4B рекомендуется 16 ГБ RAM. На 8 ГБ возможны зависания и медленные ответы. Лучше выбрать 2B.", "Qwen3.5 4B recommends 16 GB RAM. On 8 GB it may be slow or freeze. Consider 2B.")
             detail.textColor = .systemOrange
         } else { detail.textColor = .secondaryLabelColor }
-        install.title = t("Установить", "Install")
-        install.isEnabled = freeGiB >= need && !demo
+        install.title = existing ? t("Обновить", "Update") : t("Установить", "Install")
+        install.isEnabled = (existing || freeGiB >= need) && !demo
         if demo { install.isEnabled = true }
-        disk.textColor = freeGiB >= need ? .labelColor : .systemRed
+        disk.textColor = existing || freeGiB >= need ? .labelColor : .systemRed
     }
 
     func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
     @objc func beginInstall() {
         if demo { return }
-        if modelMenu.indexOfSelectedItem == 1 && ramGiB < 16 {
+        if modelMenu.indexOfSelectedItem == (existing ? 2 : 1) && ramGiB < 16 {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = t("Рекомендуется 16 ГБ RAM для 4B", "16 GB RAM recommended for 4B")
             alert.informativeText = t("На вашем Mac \(ramGiB) ГБ RAM. Модель 2B будет экономнее. Продолжить с 4B?", "Your Mac has \(ramGiB) GB RAM. The 2B model is lighter. Continue with 4B?")
             alert.addButton(withTitle: t("Выбрать 2B", "Choose 2B"))
             alert.addButton(withTitle: t("Всё равно установить 4B", "Install 4B anyway"))
-            if alert.runModal() == .alertFirstButtonReturn { modelMenu.selectItem(at: 0); refresh(); return }
+            if alert.runModal() == .alertFirstButtonReturn { modelMenu.selectItem(at: existing ? 1 : 0); refresh(); return }
         }
         guard let resources = Bundle.main.resourceURL else { return }
         var apps = [String]()
         if thonny.state == .on { apps.append("thonny") }
         if vscode.state == .on { apps.append("visual-studio-code") }
-        let profile = modelMenu.indexOfSelectedItem == 1 ? "4B" : "2B"
+        let index = modelMenu.indexOfSelectedItem
+        let profile = existing && index == 0 ? "AUTO" : (index == (existing ? 2 : 1) ? "4B" : "2B")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("StudyTutor-\(UUID().uuidString)", isDirectory: true)
         let path = dir.appendingPathComponent("Install.command")
-        let command = "TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path))"
+        let command = "TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_ADVANCED=\(advanced.state == .on ? 1 : 0) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path))"
         // Only stage names and download counters are reported, never terminal input or credentials.
         let resultFile = quote(dir.appendingPathComponent("exit").path)
         let script = "#!/bin/bash\numask 077\nresult=" + resultFile + "\nfinish() { rc=$?; printf '%s\\n' \"$rc\" > \"$result.tmp\"; mv -f \"$result.tmp\" \"$result\"; }\ntrap finish EXIT\ntrap 'exit 130' INT\ntrap 'exit 143' TERM HUP\n" +
@@ -241,6 +254,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 stageText.stringValue = t("Этап \(min(step,5)) из 5 — ", "Stage \(min(step,5)) of 5 — ") + String(fields[1])
             }
         }
+        if let plan = read("plan") { downloadText.stringValue = plan }
         if let download = read("download") {
             let fields = download.trimmingCharacters(in: .newlines).split(separator: "\t", maxSplits: 1)
             if fields.count == 2 {
@@ -258,7 +272,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return
             }
         }
-        downloadText.stringValue = t("Обработка компонентов…", "Processing components…")
+        downloadText.stringValue = read("plan") ?? t("Обработка компонентов…", "Processing components…")
         downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil)
     }
 

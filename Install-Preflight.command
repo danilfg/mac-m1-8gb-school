@@ -1,0 +1,91 @@
+#!/bin/bash
+STUDYTUTOR_VERSION=0.6.1
+WEBUI_VERSION=0.13.5
+BREW=/opt/homebrew/bin/brew
+PY=/opt/homebrew/opt/python@3.12/bin/python3.12
+UV=/opt/homebrew/bin/uv
+model_minimum() { case "$1" in 2B) echo 1000000000;; 4B) echo 2500000000;; *) return 1;; esac; }
+model_valid() {
+ local path="$1" minimum="$2" size
+ sudo test -f "$path" && sudo test ! -L "$path" || return 1
+ size=$(sudo /usr/bin/stat -f %z "$path") || return 1
+ [[ "$size" =~ ^[0-9]+$ && "$size" -gt "$minimum" ]] || return 1
+ [[ $(sudo /usr/bin/head -c 4 "$path") == GGUF ]]
+}
+brew_has() { [[ -x "$BREW" ]] && [[ -n $(HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" list --versions "$1" 2>/dev/null) ]]; }
+cask_has() {
+ case "$1" in
+  thonny) [[ -d /Applications/Thonny.app || -d "$HOME/Applications/Thonny.app" ]] && return 0;;
+  visual-studio-code) [[ -d "/Applications/Visual Studio Code.app" || -d "$HOME/Applications/Visual Studio Code.app" ]] && return 0;;
+ esac
+ [[ -x "$BREW" ]] && [[ -n $(HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" list --cask --versions "$1" 2>/dev/null) ]]
+}
+ensure_formulae() {
+ local formula
+ for formula in "$@"; do
+  if brew_has "$formula"; then
+   if [[ "${TUTOR_UPDATE_TOOLS:-0}" == 1 ]]; then HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$BREW" upgrade "$formula"
+   else echo "Already installed: $formula"; fi
+  else HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 "$BREW" install "$formula"; fi
+ done
+}
+backend_ready() {
+ local formula
+ for formula in llama.cpp python poppler tesseract tesseract-lang python@3.12 uv; do brew_has "$formula" || return 1; done
+ [[ -x /opt/homebrew/bin/llama-cli && -x "$PY" && -x "$UV" ]]
+}
+webui_version() { "$VENV/bin/python" -c 'import importlib.metadata as m; print(m.version("open-webui"))' 2>/dev/null; }
+webui_ready() { [[ -x "$VENV/bin/python" && -x "$VENV/bin/open-webui" ]] && [[ $(webui_version) == "$WEBUI_VERSION" ]]; }
+embedding_ready() {
+ [[ -x "$VENV/bin/python" ]] && /usr/bin/id "$WEBUSER" >/dev/null 2>&1 &&
+ sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu", local_files_only=True)' >/dev/null 2>&1
+}
+additional_gib() {
+ local profile="$1" backend="$2" webui="$3" main="$4" guard="$5" embedding="$6" ide="$7" need
+ if [[ "$backend$webui$main$guard$embedding" == 11111 ]]; then
+  need=20; [[ "$profile" != 4B ]] || need=22
+  echo $((need + ide)); return
+ fi
+ need=$((2 + 6*backend + 8*webui + 2*guard + 2*embedding + ide))
+ if [[ "$main" == 1 ]]; then
+  if [[ "$profile" == 4B ]]; then need=$((need+6)); else need=$((need+3)); fi
+ fi
+ echo "$need"
+}
+resolve_profile() {
+ local active p
+ active=$(sudo /usr/bin/readlink "$BASE/private/model.gguf" 2>/dev/null || true)
+ case "$active" in
+  qwen-2B.gguf|qwen-4B.gguf)
+   p="${active#qwen-}"; p="${p%.gguf}"
+   if model_valid "$BASE/private/$active" "$(model_minimum "$p")"; then echo "$p"; return; fi;;
+ esac
+ if model_valid "$BASE/private/qwen-2B.gguf" "$(model_minimum 2B)"; then echo 2B
+ elif model_valid "$BASE/private/qwen-4B.gguf" "$(model_minimum 4B)"; then echo 4B
+ else echo 2B; fi
+}
+model_url() {
+ case "$1" in
+  guard.gguf) echo 'https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf';;
+  qwen-2B.gguf|qwen-4B.gguf) local p="${1#qwen-}"; p="${p%.gguf}"; echo "https://huggingface.co/unsloth/Qwen3.5-$p-GGUF/resolve/main/Qwen3.5-$p-Q4_K_M.gguf";;
+  *) return 1;;
+ esac
+}
+remote_sha() {
+ /usr/bin/curl -fsSI --max-time 15 --proto '=https' "$1" | /usr/bin/awk 'tolower($1)=="x-linked-etag:" {gsub(/["\r]/,"",$2); if(length($2)==64 && $2 ~ /^[0-9a-f]+$/) print $2}' | /usr/bin/head -1
+}
+model_needs_download() {
+ local file="$1" minimum="$2" expected actual
+ model_valid "$BASE/private/$file" "$minimum" || return 0
+ [[ "${TUTOR_UPDATE_MODELS:-0}" == 1 ]] || return 1
+ expected=$(remote_sha "$(model_url "$file")" || true)
+ if [[ -z "$expected" ]]; then echo "Could not check upstream revision: $file; retaining existing weights" >&2; return 1; fi
+ actual=$(sudo /usr/bin/shasum -a 256 "$BASE/private/$file" | /usr/bin/awk '{print $1}') || return 0
+ [[ "$actual" != "$expected" ]]
+}
+model_description() {
+ local file="$1" minimum="$2"
+ if model_valid "$BASE/private/$file" "$minimum"; then
+  printf '%s: %s MiB (GGUF)\n' "$file" "$(( $(sudo /usr/bin/stat -f %z "$BASE/private/$file") / 1048576 ))"
+ else printf '%s: not installed / не установлена\n' "$file"; fi
+}

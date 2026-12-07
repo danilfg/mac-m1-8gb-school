@@ -7,6 +7,7 @@ DATA="$BASE/webui-data"
 LABEL='tech.studytutor.webui'
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 WEBUSER='_studywebui'
+source ./Install-Preflight.command
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || $EUID -eq 0 ]]; then
  echo 'Запустите из Terminal на Apple Silicon, под родителем, без sudo.'; exit 1
 fi
@@ -17,7 +18,7 @@ fi
 [[ "$LANGUAGE" == en || "$LANGUAGE" == ru ]] || exit 1
 export TUTOR_LANG="$LANGUAGE"
 tr_msg(){ if [[ "$LANGUAGE" == en ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
-echo 'StudyTutor 0.6.0 — Open WebUI Edition'
+echo "StudyTutor $STUDYTUTOR_VERSION — Open WebUI Edition"
 progress() {
  if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then printf '%s\t%s\n' "$1" "$2" > "$TUTOR_PROGRESS_DIR/stage.tmp"; mv -f "$TUTOR_PROGRESS_DIR/stage.tmp" "$TUTOR_PROGRESS_DIR/stage"; fi
 }
@@ -31,6 +32,8 @@ if [[ -z "$PROFILE" ]]; then
   PROFILE=$(/usr/bin/osascript -e 'set p to choose from list {"2B — экономная (~1.3 ГБ)", "4B — более качественная (~2.8 ГБ)"} with title "Модель" with prompt "Для 8 ГБ начните с 2B." default items {"2B — экономная (~1.3 ГБ)"}' -e 'if p is false then error number -128' -e 'return text 1 thru 2 of item 1 of p') || exit 0
  fi
 fi
+sudo -v
+if [[ "$PROFILE" == AUTO ]]; then PROFILE=$(resolve_profile); fi
 [[ "$PROFILE" == 2B || "$PROFILE" == 4B ]] || exit 1
 RAM_BYTES=$(/usr/sbin/sysctl -n hw.memsize)
 RAM_GIB=$((RAM_BYTES / 1073741824))
@@ -49,35 +52,67 @@ else
  [[ "$APPS" == *"VS Code"* ]] && CASKS="$CASKS visual-studio-code" || true
 fi
 for app in $CASKS; do [[ "$app" == thonny || "$app" == visual-studio-code ]] || exit 1; done
-FREE=$(/bin/df -g / | /usr/bin/awk 'NR==2 {print $4}')
-NEED=20
-[[ "$PROFILE" == 4B ]] && NEED=22
-[[ "$CASKS" == *visual-studio-code* ]] && NEED=$((NEED+1))
-tr_msg "Рекомендуемый запас: $NEED GiB; доступно: $FREE GiB." "Recommended free space: $NEED GiB; available: $FREE GiB."
-if (( FREE < NEED )); then tr_msg 'Недостаточно места.' 'Not enough free disk space.'; exit 1; fi
+progress 1 "$(tr_msg 'Проверка установленных компонентов' 'Checking installed components')"
+export TUTOR_UPDATE_TOOLS=1 TUTOR_UPDATE_MODELS=1
+if [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
+ installed_app=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' '/Applications/ИИ-репетитор.app/Contents/Info.plist' 2>/dev/null || true)
+ installed_webui=$(webui_version || true)
+ inventory=$(printf 'StudyTutor: %s → %s\nOpen WebUI: %s → %s\n%s\n%s\n%s\n' "${installed_app:-?}" "$STUDYTUTOR_VERSION" "${installed_webui:-—}" "$WEBUI_VERSION" "$(model_description qwen-2B.gguf 1000000000)" "$(model_description qwen-4B.gguf 2500000000)" "$(model_description guard.gguf 400000000)")
+ if [[ -x "$BREW" ]]; then
+  for formula in llama.cpp python python@3.12 uv poppler tesseract tesseract-lang; do
+   line=$(HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" list --versions "$formula" 2>/dev/null || true)
+   inventory="$inventory"$'\n'"${line:-$formula: —}"
+  done
+  for app in thonny visual-studio-code; do
+   line=$(HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" list --cask --versions "$app" 2>/dev/null || true)
+   inventory="$inventory"$'\n'"${line:-$app: —}"
+  done
+ fi
+ printf '%s\n' "$inventory"
+ if [[ "${TUTOR_ADVANCED:-0}" == 1 ]]; then
+  TUTOR_UPDATE_TOOLS=0; TUTOR_UPDATE_MODELS=0
+  choices=$(/usr/bin/osascript -e 'on run argv' -e 'set p to choose from list {"Homebrew / IDE", "GGUF (Qwen + Guard)"} with title "StudyTutor" with prompt (item 1 of argv) with multiple selections allowed and empty selection allowed' -e 'if p is false then error number -128' -e 'return p as text' -e 'end run' "$inventory"$'\n\n'"$(tr_msg 'Без выбора сохраняются установленные версии. Отметьте компоненты для обновления.' 'Leave empty to retain installed versions. Select components to update.')") || exit 130
+  [[ "$choices" != *Homebrew* ]] || TUTOR_UPDATE_TOOLS=1
+  [[ "$choices" != *GGUF* ]] || TUTOR_UPDATE_MODELS=1
+ fi
+fi
+backend=0; webui=0; main=0; guard=0; embedding=0; ide=0
+backend_ready || backend=1
+webui_ready || webui=1
+if model_needs_download "qwen-$PROFILE.gguf" "$(model_minimum "$PROFILE")"; then main=1; fi
+if model_needs_download guard.gguf 400000000; then guard=1; fi
+embedding_ready || embedding=1
+for app in $CASKS; do cask_has "$app" || ide=$((ide+1)); done
+NEED=$(additional_gib "$PROFILE" "$backend" "$webui" "$main" "$guard" "$embedding" "$ide")
+if [[ "$TUTOR_UPDATE_TOOLS" == 1 && "$backend" == 0 ]]; then NEED=$((NEED+3)); fi
+FREE=$(/bin/df -g "/Library/Application Support" | /usr/bin/awk 'NR==2 {print $4}')
+tr_msg "Дополнительно нужно (оценка): $NEED GiB; доступно: $FREE GiB." "Additional space (estimate): $NEED GiB; available: $FREE GiB."
+if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then printf '%s\n' "$(tr_msg "Дополнительно нужно: $NEED ГиБ; свободно: $FREE ГиБ" "Additional space: $NEED GiB; available: $FREE GiB")" > "$TUTOR_PROGRESS_DIR/plan"; fi
+if (( FREE < NEED )); then tr_msg "Недостаточно места: дополнительно нужно $NEED GiB, доступно $FREE GiB." "Not enough space: $NEED GiB required, $FREE GiB available."; exit 1; fi
 if [[ "${TUTOR_CONFIRMED:-0}" != 1 ]]; then
  /usr/bin/osascript -e "display dialog \"Qwen $PROFILE; $FREE GiB free / $NEED GiB recommended. Open WebUI + local models + $CASKS\" buttons {\"Cancel\", \"Install\"} default button \"Install\" cancel button \"Cancel\"" >/dev/null || exit 0
 fi
 tr_msg '[1/5] Шлюз, модели и IDE' '[1/5] Gateway, models and IDEs'
 progress 1 "$(tr_msg 'Шлюз, модели и IDE' 'Gateway, models and IDEs')"
 TUTOR_EDITION=openwebui TUTOR_PROFILE="$PROFILE" TUTOR_APPS="$CASKS" /bin/bash Install-Backend.command
-BREW=/opt/homebrew/bin/brew
 tr_msg '[2/5] Python 3.12 и зависимости Open WebUI' '[2/5] Python 3.12 and Open WebUI dependencies'
 progress 2 "$(tr_msg 'Python и зависимости Open WebUI' 'Python and Open WebUI dependencies')"
-"$BREW" install python@3.12 uv
-PY=/opt/homebrew/opt/python@3.12/bin/python3.12
-UV=/opt/homebrew/bin/uv
+ensure_formulae python@3.12 uv
 sudo -v
 sudo launchctl bootout "system/$LABEL" 2>/dev/null || true
-if [[ ! -x "$VENV/bin/python" ]]; then
+if ! webui_ready; then
+ if [[ ! -x "$VENV/bin/python" ]]; then
  sudo /usr/bin/install -d -o "$(id -un)" -g staff -m 755 "$VENV"
 else
  sudo /usr/sbin/chown -R "$(id -un)":staff "$VENV"
 fi
 "$UV" venv --allow-existing --python "$PY" "$VENV"
-"$UV" pip install --python "$VENV/bin/python" 'open-webui==0.13.5'
+"$UV" pip install --python "$VENV/bin/python" "open-webui==$WEBUI_VERSION"
 sudo /usr/sbin/chown -R root:wheel "$VENV"
 sudo /bin/chmod -R go-w "$VENV"
+else
+ tr_msg "Open WebUI уже установлен; пропускаем загрузку пакетов." "Open WebUI already installed; skipping package downloads."
+fi
 tr_msg '[3/5] Локальная учётная запись и настройки' '[3/5] Local service account and configuration'
 progress 3 "$(tr_msg 'Локальная учётная запись родителя' 'Local parent account')"
 if ! /usr/bin/id "$WEBUSER" >/dev/null 2>&1; then
@@ -124,7 +159,11 @@ fi
 tr_msg '[4/5] Загрузка модели поиска по документам' '[4/5] Downloading document embedding model'
 progress 4 "$(tr_msg 'Загрузка модели поиска по документам' 'Downloading document embedding model')"
 # Download only at installation time, as the WebUI service user.
-sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu")'
+if embedding_ready; then
+ tr_msg "Модель поиска уже установлена; пропускаем загрузку." "Document model already installed; skipping download."
+else
+ sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu")'
+fi
 sudo /usr/bin/install -o root -g wheel -m 644 webui_start.py "$BASE/webui_start.py"
 printf '%s\n' "$LANGUAGE" > "$TMP/language"
 sudo /usr/bin/install -o root -g wheel -m 644 "$TMP/language" "$BASE/language"
@@ -152,7 +191,9 @@ for i in {1..120}; do
   sudo /usr/bin/du -sh "$BASE"
   tr_msg 'Войдите как родитель и проверьте разрешения по README.' 'Sign in as parent and verify permissions using README.'
   progress 6 "$(tr_msg 'Установка завершена' 'Installation complete')"
-  sudo /usr/bin/touch "$BASE/installed"
+  printf '%s\n' "$STUDYTUTOR_VERSION" > "$TMP/installed"
+  sudo /usr/bin/install -o root -g wheel -m 644 "$TMP/installed" "$BASE/installed"
+  if [[ "$TUTOR_UPDATE_TOOLS" == 1 ]]; then HOMEBREW_NO_AUTO_UPDATE=1 "$BREW" cleanup llama.cpp python python@3.12 uv poppler tesseract tesseract-lang || true; fi
   /usr/bin/open -a Safari http://127.0.0.1:8080/
   exit 0
  fi
