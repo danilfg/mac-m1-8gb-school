@@ -121,3 +121,5 @@ GGUF models are pinned by SHA256 in components.json. The Component packages work
 Pinned Windows x64 uv and llama.cpp archives are mirrored in GHCR as well. Other native runtime dependencies are not yet mirrored.
 
 The large MiniLM weights are mirrored; small configuration files still come from a pinned Hugging Face revision. A daily audit reports new upstream versions without automatically promoting them.
+
+Official macOS ARM64/x64 llama.cpp and ARM64 uv archives are also mirrored. A macOS Actions job validates execution before switching the macOS installer away from Homebrew.

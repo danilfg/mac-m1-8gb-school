@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import sys
 import zipfile
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -31,6 +32,8 @@ def publish(name):
         with (path/name).open("rb") as file:
             if item.get("kind") == "zip":
                 if not zipfile.is_zipfile(path/name):raise ValueError("Invalid binary archive")
+            elif item.get("kind") == "tar":
+                if not tarfile.is_tarfile(path/name):raise ValueError("Invalid binary archive")
             elif item.get("kind") == "safetensors":
                 size = int.from_bytes(file.read(8),"little")
                 if not 0 < size < 100_000_000:raise ValueError("Invalid safetensors header")
@@ -46,10 +49,10 @@ def publish(name):
             run("curl", "--fail", "--location", "--retry", "3", "--proto", "=https", "--proto-redir", "=https", "--output", str(path/filename), item[key])
         (path/"NOTICE.txt").write_text(f'Unmodified mirrored artifact from {item["source"]}\nSHA256: {sha}\nLicense: {item["license"]}\n', encoding="utf-8")
         extras = []
-        if name == "uv.zip":
+        if name.startswith("uv"):
             run("curl", "--fail", "--location", "--output", str(path/"LICENSE-APACHE"), "https://raw.githubusercontent.com/astral-sh/uv/0.13.10/LICENSE-APACHE")
             extras.append("LICENSE-APACHE:text/plain")
-        if name == "llama.zip":
+        if name.startswith("llama"):
             # Include all third-party notices shipped in the corresponding source tag.
             run("curl", "--fail", "--location", "--output", str(path/"source-notices.tar.gz"), "https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12142.tar.gz")
             extras.append("source-notices.tar.gz:application/gzip")

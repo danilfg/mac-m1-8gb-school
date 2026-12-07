@@ -7,6 +7,7 @@ on:
       - components.json
       - component_registry.py
       - scripts/publish_components.py
+      - scripts/check_component_updates.py
       - .github/workflows/components.yml
   schedule:
     - cron: '21 3 * * *'
@@ -23,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [qwen-2B.gguf, qwen-4B.gguf, guard.gguf, uv.zip, llama.zip, minilm.safetensors]
+        component: [qwen-2B.gguf, qwen-4B.gguf, guard.gguf, uv.zip, llama.zip, minilm.safetensors, uv-macos-arm64.tar.gz, llama-macos-arm64.tar.gz, llama-macos-x64.tar.gz]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -66,3 +67,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/check_component_updates.py
+  verify-macos-runtime:
+    runs-on: macos-15
+    needs: publish
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and execute mirrored ARM64 runtime
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import tempfile, tarfile, subprocess
+          from download_model import download_locked
+          with tempfile.TemporaryDirectory() as work:
+              for name,binary in (("uv-macos-arm64.tar.gz","uv"),("llama-macos-arm64.tar.gz","llama-cli")):
+                  path=Path(work)/name
+                  download_locked(name,path)
+                  folder=Path(work)/binary
+                  folder.mkdir()
+                  with tarfile.open(path) as archive: archive.extractall(folder,filter="data")
+                  executable=next(p for p in folder.rglob(binary) if p.is_file())
+                  subprocess.run([str(executable),"--version"],check=True,timeout=60)
+          PY
