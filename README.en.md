@@ -10,15 +10,15 @@ A local school and coding assistant for MacBook Air M1 / 8 GB. Uses original Ope
 
 | Platform | Installer | Status |
 |---|---|---|
-| macOS Apple Silicon | `StudyTutor-macOS-arm64.zip` | Native build |
-| Windows 10/11 x64 | `StudyTutor-Windows-x64.exe` | Native build; CI integration test passed |
+| macOS Apple Silicon | `StudyTutor-v0.6.0-macOS-arm64.zip` | Native build |
+| Windows 10/11 x64 | `StudyTutor-v0.6.0-Windows-x64.exe` | Native build; CI integration test passed |
 | Intel Mac | — | Not supported yet: Open WebUI / PyTorch dependency conflict |
 | Linux | — | Native installer not ready |
-| Windows ARM | — | Not supported yet |
+| Windows ARM64 | — | Planned; native build not ready |
 
 [Releases](https://github.com/danilfg/mac-m1-8gb-school/releases) · [Native build](https://github.com/danilfg/mac-m1-8gb-school/actions/workflows/release-universal.yml)
 
-[Published 0.6.0 release for both platforms](https://github.com/danilfg/mac-m1-8gb-school/releases/tag/v0.6.0). Subsequent platform releases publish independently; Windows failures do not block macOS. Full installation and real inference on physical devices remain unverified.
+[Published 0.6.0 release for both platforms](https://github.com/danilfg/mac-m1-8gb-school/releases/tag/v0.6.0). Each version has one shared release with versioned installer filenames. Platforms publish assets independently into that release; Windows failures do not block macOS. Full installation and real inference on physical devices remain unverified.
 
 No Docker, WSL or BIOS virtualization changes are required. The old container-based 0.5.0 edition is unsupported; previous releases remain historical archives. Preserve existing data before migration; container data migration is not automatic.
 
@@ -34,7 +34,7 @@ Intel Mac and Linux will not be released until native installation is verified.
 
 ## Install — native Apple Silicon app
 
-1. Download StudyTutor-macOS-arm64.zip from Releases and extract it. Verify the SHA256 checksum if desired.
+1. Download StudyTutor-v0.6.0-macOS-arm64.zip from Releases and extract it. Verify the SHA256 checksum if desired.
 2. Open StudyTutor.app from the parent's macOS administrator account.
 3. Select English in the language picker (Russian is the default).
 4. Select the lightweight 2B model or the higher-quality 4B model, plus optional Thonny / VS Code.
