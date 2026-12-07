@@ -1,6 +1,10 @@
 """Download model weights and report bytes from the final HTTP response, not curl's redirect meter."""
 import argparse
 import json
+import hashlib
+import http.client
+import re
+import urllib.error
 import os
 from pathlib import Path
 import tempfile
@@ -22,16 +26,25 @@ def report(directory, name, phase, received=0, total=0):
         Path(temporary).unlink(missing_ok=True)
 
 
-def transfer(response, target, progress, minimum=0):
-    # urllib has already followed redirects; only the final payload length is relevant.
+def transfer(response, target, progress, minimum=0, offset=0):
     length = response.headers.get("Content-Length", "")
     total = int(length) if length.isdigit() else 0
     received = 0
+    mode = "wb"
+    if getattr(response, "status", 200) == 206:
+        match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
+        if not match or int(match[1]) != offset or int(match[2]) != int(match[3])-1:
+            raise IOError("Invalid resume range")
+        total = int(match[3])
+        if length.isdigit() and int(length) != total-offset:
+            raise IOError("Invalid partial payload length")
+        received = offset
+        mode = "ab" if offset else "wb"
     if total and total < minimum:
         raise IOError("Model response is smaller than the minimum expected size")
     progress("downloading", received, total)
     last = time.monotonic()
-    with target.open("wb") as file:
+    with target.open(mode) as file:
         while chunk := response.read(1024 * 1024):
             file.write(chunk)
             received += len(chunk)
@@ -47,24 +60,49 @@ def transfer(response, target, progress, minimum=0):
     return received
 
 
-def download(url, target, name, directory, minimum):
+def download(url, target, name, directory, minimum, expected=""):
     if not url.startswith("https://"):
         raise ValueError("HTTPS required")
     target = Path(target)
+    if expected and not re.fullmatch("[0-9a-f]{64}", expected):
+        raise ValueError("Invalid expected checksum")
+    # Resume only when the expected upstream content hash identifies the exact file.
+    partial = target.with_name(target.name + "." + (expected or "unverified") + ".part")
+    if not expected:
+        partial.unlink(missing_ok=True)
     progress = lambda phase, received=0, total=0: report(directory, name, phase, received, total)
-    for attempt in range(3):
+    for attempt in range(5):
         try:
-            progress("connecting" if attempt == 0 else "retrying")
-            req = urllib.request.Request(url, headers={"User-Agent": "StudyTutor", "Accept-Encoding": "identity"})
+            offset = partial.stat().st_size if expected and partial.exists() else 0
+            progress("connecting" if attempt == 0 else "retrying", offset)
+            if offset >= minimum:
+                progress("verifying", offset)
+                with partial.open("rb") as file:
+                    complete = hashlib.file_digest(file, "sha256").hexdigest() == expected
+                if complete:
+                    partial.replace(target)
+                    return offset
+            headers = {"User-Agent": "StudyTutor", "Accept-Encoding": "identity"}
+            if offset:
+                headers["Range"] = f"bytes={offset}-"
+            req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=60) as response:
                 if not response.geturl().startswith("https://"):
                     raise ValueError("HTTPS redirect required")
-                return transfer(response, target, progress, minimum)
-        except (OSError, ValueError):
-            target.unlink(missing_ok=True)
-            if attempt == 2:
+                received = transfer(response, partial, progress, minimum, offset)
+            if expected:
+                with partial.open("rb") as file:
+                    if hashlib.file_digest(file, "sha256").hexdigest() != expected:
+                        partial.unlink(missing_ok=True)
+                        raise IOError("Model checksum mismatch")
+            partial.replace(target)
+            return received
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            if not expected or isinstance(exc, urllib.error.HTTPError) and exc.code == 416:
+                partial.unlink(missing_ok=True)
+            if attempt == 4:
                 raise
-            time.sleep(2 ** attempt)
+            time.sleep(min(8, 2 ** attempt))
 
 
 if __name__ == "__main__":
@@ -74,5 +112,6 @@ if __name__ == "__main__":
     parser.add_argument("name")
     parser.add_argument("directory")
     parser.add_argument("minimum", type=int)
+    parser.add_argument("--sha256", default="")
     args = parser.parse_args()
-    download(args.url, args.target, args.name, args.directory, args.minimum)
+    download(args.url, args.target, args.name, args.directory, args.minimum, args.sha256)

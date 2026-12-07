@@ -35,6 +35,20 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var downloadText = NSTextField(wrappingLabelWithString: "")
     var downloadBar = NSProgressIndicator()
     var progressAction = NSButton(title: "", target: nil, action: nil)
+    var overallPercent = NSTextField(labelWithString: "")
+    var transferPercent = NSTextField(labelWithString: "")
+    var transferVolume = NSTextField(labelWithString: "")
+    var transferSpeed = NSTextField(labelWithString: "")
+    var phaseLabels = [NSTextField]()
+    var phaseIcons = [NSImageView]()
+    var lastName = ""
+    var lastCount: Int64 = 0
+    var sampleTime = ProcessInfo.processInfo.systemUptime
+    var speed: Double = 0
+    var lastPhase = ""
+    var checksDone = false
+    var modelFinished = false
+    var currentStage = 1
     var progressDir: URL?
     var progressTimer: Timer?
     var running = false
@@ -53,7 +67,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.6.3" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.6.4" {
             let check = Process()
             check.executableURL = URL(fileURLWithPath: "/usr/bin/dsmemberutil")
             check.arguments = ["checkmembership", "-U", NSUserName(), "-G", "admin"]
@@ -67,7 +81,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch {}
             if isAdmin {
                 let alert = NSAlert()
-                alert.messageText = "StudyTutor 0.6.3"
+                alert.messageText = "StudyTutor 0.6.4"
                 alert.informativeText = "Открыть учебный чат или проверить обновления? / Open chat or check for updates?"
                 alert.addButton(withTitle: "Открыть чат / Open chat")
                 alert.addButton(withTitle: "Обновить / Update")
@@ -144,7 +158,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.6.3 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.6.4 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -159,9 +173,11 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.modelMenu.selectItem(at: 1); self.vscode.state = .on; self.refresh()
                 self.capture(folder, "02-installer-en.png")
                 self.showProgress()
-                self.stageText.stringValue = "Stage 1 of 5 — Downloading models (demo)"
-                self.downloadText.stringValue = "Downloading • qwen-4B.gguf • 1,536 / 2,743 MiB • 56% (demo)"
-                self.downloadBar.isIndeterminate = false; self.downloadBar.doubleValue = 56
+                self.language = "ru"
+                self.showProgress()
+                self.stageText.stringValue = "Этап 1 из 5 — Установка моделей (пример)"
+                self.renderTransfer(DownloadState(name: "qwen-2B.gguf", phase: "downloading", received: 377 * 1048576, total: 1300 * 1048576))
+                self.transferSpeed.stringValue = "8,2 МиБ/с • Осталось примерно 1 мин 53 сек"
                 self.capture(folder, "03-installer-progress.png", view: self.progressView)
                 NSApp.terminate(nil)
             }
@@ -265,33 +281,111 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func showProgress() {
         let v = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 610))
-        v.wantsLayer = true; v.layer?.backgroundColor = NSColor(calibratedWhite: 0.97, alpha: 1).cgColor
-        func add(_ field: NSView, _ y: CGFloat, _ h: CGFloat) {
-            field.frame = NSRect(x: 32, y: y, width: 656, height: h); v.addSubview(field)
+        v.wantsLayer = true; v.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        func add(_ field: NSView, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
+            field.frame = NSRect(x: x, y: y, width: w, height: h); v.addSubview(field)
         }
         let title = NSTextField(labelWithString: t("Установка StudyTutor", "Installing StudyTutor"))
-        title.font = .systemFont(ofSize: 26, weight: .bold); add(title, 540, 38)
-        let info = NSTextField(wrappingLabelWithString: t("Прогресс показывает завершённые этапы, а не расчёт времени. При необходимости macOS покажет стандартное окно авторизации.", "Progress tracks completed stages, not time estimates. macOS may show its standard authorization dialog."))
-        info.textColor = .secondaryLabelColor; info.font = .systemFont(ofSize: 14); add(info, 465, 65)
-        stageText.font = .systemFont(ofSize: 18, weight: .semibold)
-        stageText.stringValue = t("Подготовка установки…", "Preparing installation…"); add(stageText, 399, 46)
-        stageBar.style = .bar; stageBar.isIndeterminate = false; stageBar.minValue = 0; stageBar.maxValue = 5; stageBar.doubleValue = 0; add(stageBar, 370, 18)
-        downloadText.font = .systemFont(ofSize: 14)
-        downloadText.stringValue = t("Подготовка компонентов", "Preparing components"); add(downloadText, 288, 54)
+        title.font = .systemFont(ofSize: 26, weight: .bold); add(title, 32, 550, 656, 35)
+        stageText.font = .systemFont(ofSize: 14, weight: .medium)
+        stageText.textColor = .secondaryLabelColor
+        stageText.stringValue = t("Подготовка установки…", "Preparing installation…")
+        add(stageText, 32, 501, 570, 40)
+        overallPercent.font = .monospacedDigitSystemFont(ofSize: 15, weight: .semibold)
+        overallPercent.alignment = .right; overallPercent.stringValue = "0%"
+        add(overallPercent, 610, 511, 78, 24)
+        stageBar.style = .bar; stageBar.isIndeterminate = false; stageBar.minValue = 0; stageBar.maxValue = 5; stageBar.doubleValue = 0
+        add(stageBar, 32, 485, 656, 16)
+        downloadText.font = .systemFont(ofSize: 17, weight: .semibold)
+        downloadText.stringValue = t("Подготовка компонентов", "Preparing components")
+        add(downloadText, 32, 431, 656, 38)
+        transferPercent.font = .monospacedDigitSystemFont(ofSize: 28, weight: .semibold)
+        transferPercent.textColor = .systemBlue; transferPercent.stringValue = "—"
+        add(transferPercent, 32, 386, 170, 38)
+        transferVolume.font = .monospacedDigitSystemFont(ofSize: 15, weight: .regular)
+        transferVolume.alignment = .right; transferVolume.textColor = .secondaryLabelColor
+        transferVolume.stringValue = ""
+        add(transferVolume, 208, 392, 480, 26)
         downloadBar.style = .bar; downloadBar.isIndeterminate = true; downloadBar.minValue = 0; downloadBar.maxValue = 100
-        add(downloadBar, 259, 18); downloadBar.startAnimation(nil)
-        let note = NSTextField(wrappingLabelWithString: t("Для моделей показывается фактический объём скачанного файла. Проверка и установка файла отображаются отдельно.", "Model downloads show actual transferred bytes. File verification and installation are displayed separately."))
-        note.textColor = .secondaryLabelColor; add(note, 204, 50)
-        let scroll = NSScrollView(frame: NSRect(x: 32, y: 90, width: 656, height: 110))
-        scroll.hasVerticalScroller = true; scroll.borderType = .bezelBorder
-        inventoryText = NSTextView(frame: NSRect(x: 0, y: 0, width: 630, height: 110))
-        inventoryText.isEditable = false; inventoryText.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        inventoryText.string = t("Версии будут проверены перед установкой.", "Installed versions will be checked before setup.")
-        scroll.documentView = inventoryText; v.addSubview(scroll)
+        add(downloadBar, 32, 365, 656, 17); downloadBar.startAnimation(nil)
+        transferSpeed.font = .systemFont(ofSize: 13); transferSpeed.textColor = .secondaryLabelColor
+        transferSpeed.stringValue = ""; add(transferSpeed, 32, 332, 656, 24)
+        let separator = NSBox(frame: NSRect(x: 32, y: 319, width: 656, height: 1))
+        separator.boxType = .separator; v.addSubview(separator)
+        phaseIcons = []; phaseLabels = []
+        let labels = [t("Проверка установленных компонентов", "Checking installed components"), t("Загрузка модели", "Downloading model"), t("Проверка целостности файла", "Verifying file integrity"), t("Установка модели", "Installing model")]
+        for (index, label) in labels.enumerated() {
+            let y = CGFloat(278 - index * 36)
+            let icon = NSImageView(); add(icon, 32, y, 22, 22); phaseIcons.append(icon)
+            let field = NSTextField(labelWithString: label)
+            field.font = .systemFont(ofSize: 15); add(field, 66, y, 622, 22); phaseLabels.append(field)
+        }
+        checksDone = false; modelFinished = false; currentStage = 1; lastName = ""; lastCount = 0; speed = 0; lastPhase = ""
+        setChecklist(active: 0)
+        let note = NSTextField(wrappingLabelWithString: t("При необходимости macOS покажет системное окно авторизации.", "macOS will show an authorization dialog if needed."))
+        note.textColor = .secondaryLabelColor; note.font = .systemFont(ofSize: 12); add(note, 32, 106, 656, 42)
+        inventoryText = NSTextView()
         progressAction.title = t("Назад", "Back"); progressAction.target = self; progressAction.action = #selector(progressDone)
         progressAction.isEnabled = !running; progressAction.bezelStyle = .rounded
-        progressAction.frame = NSRect(x: 490, y: 35, width: 198, height: 42); v.addSubview(progressAction)
+        add(progressAction, 490, 35, 198, 42)
         progressView = v; window.contentView = v
+    }
+
+    func setChecklist(active: Int, failed: Bool = false) {
+        for i in phaseIcons.indices {
+            let done = i < active
+            let current = i == active
+            let name = done ? "checkmark.circle.fill" : (current ? (failed ? "exclamationmark.circle.fill" : (i == 1 ? "arrow.down.circle.fill" : "arrow.right.circle.fill")) : "circle.fill")
+            phaseIcons[i].image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+            phaseIcons[i].contentTintColor = done ? .systemGreen : (current ? (failed ? .systemRed : .systemBlue) : .tertiaryLabelColor)
+            phaseLabels[i].textColor = done || current ? .labelColor : .secondaryLabelColor
+        }
+    }
+
+    func renderTransfer(_ state: DownloadState) {
+        checksDone = true
+        let now = ProcessInfo.processInfo.systemUptime
+        if state.name != lastName || state.received < lastCount || state.phase != lastPhase {
+            lastCount = state.received; sampleTime = now; speed = 0
+        } else if state.received > lastCount {
+            let elapsed = max(0.1, now - sampleTime)
+            let rate = Double(state.received - lastCount) / elapsed
+            speed = speed > 0 ? 0.65 * speed + 0.35 * rate : rate
+            lastCount = state.received; sampleTime = now
+        } else if now - sampleTime > 3 { speed = 0 }
+        lastName = state.name; lastPhase = state.phase
+        let name = state.name == "qwen-2B.gguf" ? "Qwen3.5 2B" : (state.name == "qwen-4B.gguf" ? "Qwen3.5 4B" : (state.name == "guard.gguf" ? "Qwen3Guard" : state.name))
+        let unit = t("МиБ", "MiB")
+        let bytes = String(format: "%.0f", Double(max(0,state.received))/1048576)
+        transferVolume.stringValue = state.total > 0 ? bytes + t(" из ", " of ") + String(format: "%.0f",Double(state.total)/1048576) + " " + unit : bytes + " " + unit
+        transferSpeed.stringValue = ""
+        let downloading = state.phase == "downloading"
+        if downloading && state.total > 0 {
+            let percent = min(99,max(0,Double(state.received)/Double(state.total)*100))
+            downloadBar.stopAnimation(nil); downloadBar.isIndeterminate = false; downloadBar.doubleValue = percent
+            transferPercent.stringValue = "\(Int(percent))%"
+        } else {
+            transferPercent.stringValue = "—"
+            if !downloadBar.isIndeterminate { downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil) }
+        }
+        switch state.phase {
+        case "verifying": downloadText.stringValue = t("Проверка модели ", "Verifying ") + name; setChecklist(active: 2)
+        case "installing": downloadText.stringValue = t("Установка модели ", "Installing ") + name; setChecklist(active: 3)
+        case "retrying": downloadText.stringValue = t("Восстановление загрузки ", "Resuming ") + name; setChecklist(active: 1)
+        case "connecting": downloadText.stringValue = t("Подключение для загрузки ", "Connecting to download ") + name; setChecklist(active: 1)
+        default:
+            downloadText.stringValue = t("Загрузка ", "Downloading ") + name; setChecklist(active: 1)
+            if speed > 0 {
+                transferSpeed.stringValue = String(format:"%.1f",speed/1048576) + " " + t("МиБ/с","MiB/s")
+                if state.total > state.received {
+                    let seconds = (Double(state.total-state.received)/speed).rounded(.up)
+                    if seconds.isFinite && seconds < 86400 {
+                        let time = Int(seconds)
+                        transferSpeed.stringValue += t("  •  Осталось примерно ", "  •  About ") + (time >= 60 ? "\(time/60) " + t("мин ","min ") : "") + "\(time%60) " + t("сек","sec")
+                    }
+                }
+            }
+        }
     }
 
     func updateProgress() {
@@ -303,10 +397,12 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             downloadBar.stopAnimation(nil); downloadBar.isIndeterminate = false
             if rc == 0 {
                 stageBar.doubleValue = 5; downloadBar.doubleValue = 100
+                overallPercent.stringValue = "100%"; transferPercent.stringValue = "100%"; transferVolume.stringValue = ""; transferSpeed.stringValue = ""; setChecklist(active: 4)
                 stageText.stringValue = t("Установка завершена", "Installation complete")
                 downloadText.stringValue = t("Open WebUI готов к первичной настройке родителем.", "Open WebUI is ready for initial parent configuration.")
             } else {
                 downloadBar.doubleValue = 0
+                transferPercent.stringValue = "—"; transferSpeed.stringValue = ""; setChecklist(active: checksDone ? (lastPhase == "verifying" ? 2 : lastPhase == "installing" ? 3 : 1) : 0, failed: true)
                 stageText.stringValue = t("Установка остановлена (код \(rc))", "Installation stopped (code \(rc))")
                 downloadText.stringValue = t("Проверьте доступ к интернету и права администратора. Скачанные компоненты сохраняются. Повторите установку.", "Check your internet connection and administrator access, then retry. Downloaded components are retained.")
             }
@@ -322,39 +418,26 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let line = read("stage") {
             let fields = line.trimmingCharacters(in: .newlines).split(separator: "\t", maxSplits: 1)
             if fields.count == 2, let step = Int(fields[0]) {
-                stageBar.doubleValue = Double(max(0,min(5,step-1)))
+                currentStage = min(step,5)
+                let completed = max(0,min(4,step-1))
+                stageBar.doubleValue = Double(completed); overallPercent.stringValue = "\(completed*20)%"
+                if step > 1 { checksDone = true; modelFinished = true; setChecklist(active: 4) }
                 stageText.stringValue = t("Этап \(min(step,5)) из 5 — ", "Stage \(min(step,5)) of 5 — ") + String(fields[1])
             }
         }
         if let inventory = read("inventory"), inventoryText.string != inventory { inventoryText.string = inventory }
         if let raw = read("download.json"), let data = raw.data(using: .utf8),
            let state = try? JSONDecoder().decode(DownloadState.self, from: data) {
-            let count = Double(max(0, state.received)) / 1048576.0
-            let bytes = String(format: "%.1f MiB", count)
-            var message = "\(state.name) • \(bytes)"
-            if state.phase == "downloading" && state.total > 0 {
-                let total = String(format: "%.1f MiB", Double(state.total) / 1048576.0)
-                let percent = min(99, max(0, Double(state.received) / Double(state.total) * 100))
-                downloadBar.stopAnimation(nil)
-                downloadBar.isIndeterminate = false
-                downloadBar.doubleValue = percent
-                message = t("Загрузка", "Downloading") + " • \(state.name) • \(bytes) / \(total) • \(Int(percent))%"
-            } else {
-                if !downloadBar.isIndeterminate {
-                    downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil)
-                }
-                switch state.phase {
-                case "connecting": message = t("Подключение к серверу", "Connecting") + " • " + state.name
-                case "retrying": message = t("Повтор загрузки", "Retrying download") + " • " + state.name
-                case "verifying": message = t("Проверка скачанного файла", "Verifying downloaded file") + " • " + state.name + " • " + bytes
-                case "installing": message = t("Установка модели", "Installing model") + " • " + state.name
-                default: message = t("Загрузка", "Downloading") + " • " + message
-                }
-            }
-            downloadText.stringValue = message
+            renderTransfer(state)
             return
         }
-        downloadText.stringValue = read("plan") ?? t("Обработка компонентов…", "Processing components…")
+        if !lastName.isEmpty { modelFinished = true }
+        if modelFinished { setChecklist(active: 4) }
+        else if read("plan") != nil { checksDone = true; setChecklist(active: 1) }
+        if let line = read("stage"), let label = line.split(separator: "\t", maxSplits: 1).last {
+            downloadText.stringValue = String(label).trimmingCharacters(in: .newlines)
+        }
+        transferPercent.stringValue = "—"; transferVolume.stringValue = ""; transferSpeed.stringValue = ""
         if !downloadBar.isIndeterminate { downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil) }
     }
 

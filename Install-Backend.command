@@ -37,21 +37,27 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 download() {
  local name="$1" url="$2" minimum="$3"
- local expected actual
+ local expected actual target
  if ! model_needs_download "$name" "$minimum"; then echo "Already installed: $name"; return; fi
  expected=$(remote_sha "$url" || true)
  echo "Скачивание $name"
- "$PYTHON" download_model.py "$url" "$TMP/$name" "$name" "${TUTOR_PROGRESS_DIR:-}" "$minimum"
- [[ $(/usr/bin/stat -f %z "$TMP/$name") -gt "$minimum" && $(/usr/bin/head -c 4 "$TMP/$name") == GGUF ]] || return 1
- actual=$(/usr/bin/shasum -a 256 "$TMP/$name" | /usr/bin/awk '{print $1}')
+ target="$TMP/$name"
+ if [[ $EUID -eq 0 ]]; then
+  /usr/bin/install -d -o root -g wheel -m 700 "$BASE/downloads"
+  target="$BASE/downloads/$name"
+ fi
+ "$PYTHON" download_model.py "$url" "$target" "$name" "${TUTOR_PROGRESS_DIR:-}" "$minimum" --sha256 "$expected"
+ [[ $(/usr/bin/stat -f %z "$target") -gt "$minimum" && $(/usr/bin/head -c 4 "$target") == GGUF ]] || return 1
+ actual=$(/usr/bin/shasum -a 256 "$target" | /usr/bin/awk '{print $1}')
  [[ -z "$expected" || "$actual" == "$expected" ]] || { echo "Model checksum mismatch"; return 1; }
- "$PYTHON" -c 'from download_model import report; import sys; report(sys.argv[1], sys.argv[2], "installing", int(sys.argv[3]))' "${TUTOR_PROGRESS_DIR:-}" "$name" "$(/usr/bin/stat -f %z "$TMP/$name")"
- sudo /usr/bin/install -o "$SVC" -g staff -m 400 "$TMP/$name" "$BASE/private/$name.new"
+ "$PYTHON" -c 'from download_model import report; import sys; report(sys.argv[1], sys.argv[2], "installing", int(sys.argv[3]))' "${TUTOR_PROGRESS_DIR:-}" "$name" "$(/usr/bin/stat -f %z "$target")"
+ sudo /usr/bin/install -o "$SVC" -g staff -m 400 "$target" "$BASE/private/$name.new"
  if model_valid "$BASE/private/$name" "$minimum" && ! sudo test -e "$BASE/private/$name.previous"; then
   sudo /bin/ln "$BASE/private/$name" "$BASE/private/$name.previous"
  fi
  sudo /bin/mv -f "$BASE/private/$name.new" "$BASE/private/$name"
- rm -f "$TMP/$name"
+ rm -f "$target"
+ if [[ $EUID -eq 0 ]]; then rm -f "$BASE/downloads/$name".*.part; fi
  if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then rm -f "$TUTOR_PROGRESS_DIR/download.json"; fi
 }
 PROFILE="${TUTOR_PROFILE:-4B}"

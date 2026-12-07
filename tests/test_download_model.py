@@ -49,3 +49,36 @@ class DownloadTests(unittest.TestCase):
             report(directory, "qwen-2B.gguf", "downloading", 377, 1300)
             state = json.loads((Path(directory) / "download.json").read_text())
             self.assertEqual(state, {"name":"qwen-2B.gguf","phase":"downloading","received":377,"total":1300})
+
+
+class ResumeTests(unittest.TestCase):
+    def test_partial_content_appends_at_matching_offset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "model.gguf"
+            target.write_bytes(b"GGUF")
+            response = Response(b"1234", 4)
+            response.status = 206
+            response.headers["Content-Range"] = "bytes 4-7/8"
+            events = []
+            transfer(response, target, lambda *args: events.append(args), offset=4)
+            self.assertEqual(target.read_bytes(), b"GGUF1234")
+            self.assertEqual(events[0], ("downloading", 4, 8))
+            self.assertEqual(events[-1], ("verifying", 8, 8))
+
+    def test_ignored_range_restarts_without_corrupting_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "model.gguf"
+            target.write_bytes(b"OLD")
+            transfer(Response(b"GGUF1234", 8), target, lambda *args: None, offset=3)
+            self.assertEqual(target.read_bytes(), b"GGUF1234")
+
+    def test_wrong_range_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "model.gguf"
+            target.write_bytes(b"GGUF")
+            response = Response(b"1234", 4)
+            response.status = 206
+            response.headers["Content-Range"] = "bytes 3-6/7"
+            with self.assertRaises(OSError):
+                transfer(response, target, lambda *args: None, offset=4)
+            self.assertEqual(target.read_bytes(), b"GGUF")
