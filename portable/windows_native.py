@@ -186,7 +186,7 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     if not uvexe.exists():
         archive=cache/"uv.zip";download(UV,archive,log,progress,UV_SHA);unpack(archive,uvdir)
         if not uvexe.exists():shutil.copy2(next(uvdir.rglob("uv.exe")),uvexe)
-    env=os.environ.copy();env.update(UV_PYTHON_INSTALL_DIR=str(root/"python"),UV_CACHE_DIR=str(cache/"uv-cache"),UV_LINK_MODE="copy",UV_NO_CONFIG="1")
+    env=os.environ.copy();env.update(PYTHONUTF8="1",PYTHONIOENCODING="utf-8",UV_PYTHON_INSTALL_DIR=str(root/"python"),UV_CACHE_DIR=str(cache/"uv-cache"),UV_LINK_MODE="copy",UV_NO_CONFIG="1")
     venv=root/"webui-venv";python=venv/"Scripts"/"python.exe"
     if not python.exists():run([uvexe,"venv","--python","3.12","--managed-python",venv],log,env)
     stage(2,"Open WebUI")
