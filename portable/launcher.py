@@ -11,6 +11,8 @@ from pathlib import Path
 from tkinter import ttk, messagebox
 import urllib.request
 import webbrowser
+import tempfile
+import release_update
 
 BASE=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parents[1]))
 URL="http://127.0.0.1:8080/"
@@ -52,14 +54,21 @@ class Wizard:
         self.root=root
         self.lang=tk.StringVar(value="Русский")
         self.memory=ram_gib()
-        self.profile=tk.StringVar(value="4B" if self.memory and self.memory>=16 else "2B")
+        self.existing=IS_WIN and (windows_native.ROOT/"installed").is_file()
+        current=""
+        if self.existing:
+            try:current=(windows_native.ROOT/"model-name").read_text().strip()
+            except OSError:pass
+        self.profile=tk.StringVar(value="4B" if current=="qwen-4B.gguf" or (not self.existing and self.memory and self.memory>=16) else "2B")
+        self.advanced=tk.BooleanVar(value=False)
+        self.update_models=tk.BooleanVar(value=True)
         self.thonny=tk.BooleanVar(value=True)
         self.vscode=tk.BooleanVar(value=False)
         self.email=tk.StringVar()
         self.password=tk.StringVar()
         self.events=queue.Queue()
         self.busy=False
-        root.title("StudyTutor 0.6")
+        root.title("StudyTutor 0.6.1")
         root.geometry("800x850")
         root.minsize(690,790)
         root.columnconfigure(0,weight=1);root.rowconfigure(0,weight=1)
@@ -81,6 +90,8 @@ class Wizard:
         extras=ttk.Frame(self.frame);extras.grid(row=5,column=0,columnspan=2,sticky="w")
         self.thonny_box=ttk.Checkbutton(extras,variable=self.thonny,command=self.refresh);self.thonny_box.pack(side="left",padx=(0,16))
         self.vscode_box=ttk.Checkbutton(extras,variable=self.vscode,command=self.refresh);self.vscode_box.pack(side="left")
+        self.advanced_box=ttk.Checkbutton(extras,variable=self.advanced,command=self.refresh);self.advanced_box.pack(side="left",padx=(12,0))
+        self.models_update_box=ttk.Checkbutton(model_box,variable=self.update_models,command=self.refresh)
         self.email_label=ttk.Label(self.frame);self.email_label.grid(row=6,column=0,sticky="w",pady=(14,4))
         self.email_entry=ttk.Entry(self.frame,textvariable=self.email);self.email_entry.grid(row=6,column=1,sticky="ew",pady=(14,4))
         self.password_label=ttk.Label(self.frame);self.password_label.grid(row=7,column=0,sticky="w",pady=4)
@@ -98,7 +109,7 @@ class Wizard:
         self.refresh();root.after(100,self.poll)
 
     def t(self,ru,en): return en if self.lang.get()=="English" else ru
-    def need(self): return (20 if self.profile.get()=="2B" else 22)+(1 if self.vscode.get() else 0)
+    def need(self): return windows_native.required_space(self.profile.get(),(self.thonny.get(),self.vscode.get()),update_models=(not self.advanced.get() or self.update_models.get()))
     def refresh(self):
         self.heading.configure(text=self.t("Установка ИИ-репетитора","Install StudyTutor"))
         hardware=platform.system()+" "+platform.machine()+" • "+str(self.memory or "?")+" GiB RAM • CPU"
@@ -112,10 +123,17 @@ class Wizard:
         self.mandatory.configure(text=self.t("Автоматически: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. Docker не нужен.","Automatic: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. No Docker required."))
         self.thonny_box.configure(text=self.t("Thonny — изучение Python","Thonny — learn Python"))
         self.vscode_box.configure(text="VS Code")
+        self.advanced_box.configure(text=self.t("Расширенная установка","Advanced setup"))
+        self.models_update_box.configure(text=self.t("Обновлять GGUF","Update GGUF"))
+        if self.advanced.get():self.models_update_box.pack(side="left")
+        else:self.models_update_box.pack_forget()
+        if self.existing:
+            self.email_entry.configure(state="disabled");self.password_entry.configure(state="disabled")
+            self.heading.configure(text=self.t("Обновление ИИ-репетитора","Update StudyTutor"))
         self.email_label.configure(text=self.t("Email родителя","Parent email"))
         self.password_label.configure(text=self.t("Пароль (12+ символов)","Password (12+ characters)"))
         self.space.configure(text=self.t(f"Свободно: {disk_gib()} ГиБ / рекомендуется: {self.need()} ГиБ",f"Free: {disk_gib()} GiB / recommended: {self.need()} GiB"))
-        self.notice.configure(text=self.t("Все обязательные компоненты установятся автоматически. BIOS, WSL и Docker не нужны. При установке подтвердите запрос Windows на права администратора.","All required components install automatically. No BIOS changes, WSL or Docker. Approve Windows administrator access when prompted."))
+        self.notice.configure(text=self.t("Обычный режим проверяет GitHub и обновляет совместимые компоненты. В расширенном можно сохранить модели. Для установки нужны права администратора Windows.","Standard mode checks GitHub and updates compatible components. Advanced mode can retain models. Windows administrator approval is required."))
         self.open_btn.configure(text=self.t("Открыть чат","Open chat"))
         self.install_btn.configure(text=self.t("Установить / обновить","Install / update"))
 
@@ -143,6 +161,8 @@ class Wizard:
                     self.progress_label.configure(text=f"{name} — {count//1048576} MiB"+(f" / {total//1048576} MiB" if total else ""))
                     if total:self.progress.stop();self.progress.configure(mode="determinate",value=min(100,count*100/total))
                     else:self.progress.configure(mode="indeterminate");self.progress.start(15)
+                elif kind=="handoff":
+                    self.busy=False;self.root.destroy();return
                 elif kind=="done":
                     self.progress.stop();self.progress.configure(mode="determinate",value=100 if value else 0)
                     self.progress_label.configure(text=self.t("Готово","Ready") if value else self.t("Установка остановлена. Повторите после проверки сообщения.","Installation stopped. Review the error and retry."))
@@ -162,18 +182,28 @@ class Wizard:
         if self.profile.get()=="4B" and (self.memory is None or self.memory<16):
             if not messagebox.askyesno("StudyTutor",self.t("Для 4B рекомендуется 16 ГБ RAM. На 8 ГБ лучше 2B. Всё равно установить 4B?","4B recommends 16 GB RAM. On 8 GB, 2B is preferable. Install 4B anyway?")):return
         email=self.email.get().strip(); password=self.password.get()
-        if "@" not in email or len(password)<12:
+        if not self.existing and ("@" not in email or len(password)<12):
             messagebox.showerror("StudyTutor",self.t("Введите email и пароль от 12 символов для локального входа.","Enter a local login email and a password of at least 12 characters."));return
         lang="en" if self.lang.get()=="English" else "ru"
         profile=self.profile.get();extras=(self.thonny.get(),self.vscode.get())
         self.password.set("");self.busy=True;self.install_btn.configure(state="disabled")
-        threading.Thread(target=self.worker,args=(lang,profile,email,password,extras),daemon=True).start()
+        threading.Thread(target=self.worker,args=(lang,profile,email,password,extras,not self.advanced.get() or self.update_models.get(),not self.advanced.get()),daemon=True).start()
 
-    def worker(self,lang,profile,email,password,extras):
+    def worker(self,lang,profile,email,password,extras,update_models,check_release):
         def log(s):self.events.put(("log",s.replace(password,"[redacted]") if password else s))
         ok=False
         try:
-            windows_native.install(BASE,profile,lang,email,password,extras,log,lambda n,s:self.events.put(("stage",(n,s))),lambda name,n,total:self.events.put(("download",(name,n,total))))
+            if self.existing and check_release and "--from-update" not in sys.argv:
+                work=Path(tempfile.mkdtemp(prefix="StudyTutor-update-"))
+                try:
+                    update=release_update.fetch_update("windows",work,report=log)
+                except Exception as exc:
+                    log("Release check failed: "+str(exc));shutil.rmtree(work,ignore_errors=True);update=None
+                if update:
+                    subprocess.Popen([str(update),"--setup","--from-update"])
+                    self.events.put(("handoff",True));return
+                shutil.rmtree(work,ignore_errors=True)
+            windows_native.install(BASE,profile,lang,email,password,extras,log,lambda n,s:self.events.put(("stage",(n,s))),lambda name,n,total:self.events.put(("download",(name,n,total))),update_models=update_models)
             ok=True
         except Exception as exc:log(("Error: " if lang=="en" else "Ошибка: ")+str(exc))
         finally:self.events.put(("done",ok))
@@ -186,8 +216,15 @@ if __name__=="__main__":
         for path in resources:
             if not path.is_file(): raise SystemExit("Missing resource: "+str(path))
         sys.exit(0)
-    if "--setup" not in sys.argv and healthy():
+    # The public desktop shortcut opens the chat; the native executable is the admin installer.
+    if "--chat" in sys.argv and healthy():
         webbrowser.open(URL);sys.exit(0)
+    if "--from-update" in sys.argv and getattr(sys,"frozen",False):
+        source=Path(sys.executable)
+        if source.parent.name.startswith("StudyTutor-update-") and source.name.startswith("StudyTutor-v"):
+            import ctypes
+            ctypes.windll.kernel32.MoveFileExW(str(source),None,4)
+            ctypes.windll.kernel32.MoveFileExW(str(source.parent),None,4)
     root=tk.Tk()
     if IS_WIN and "--setup" not in sys.argv and "--screenshots" not in sys.argv and not windows_native.admin():
         root.withdraw()

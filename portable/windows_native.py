@@ -1,5 +1,5 @@
 """Native Windows installation. No Docker, WSL or hypervisor."""
-import ctypes, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
+import ctypes, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, urllib.error, zipfile
 from pathlib import Path
 
 ROOT=Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"StudyTutor"
@@ -45,7 +45,34 @@ def ps(script,log,allow=False):
 
 def quote(s):return "'"+str(s).replace("'","''")+"'"
 
-def download(url,dest,log,progress,sha=None,minimum=1):
+def model_valid(p, minimum):
+    try:
+        if not p.is_file() or p.stat().st_size < minimum:return False
+        with p.open("rb") as file:return file.read(4)==b"GGUF"
+    except OSError:return False
+
+def upstream_sha(url):
+    try:
+        req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"StudyTutor/0.6.1"})
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,*args,**kwargs):return None
+        try:
+            with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as response:etag=response.headers.get("x-linked-etag","")
+        except urllib.error.HTTPError as response:etag=response.headers.get("x-linked-etag","")
+        etag=etag.strip('"')
+        return etag if re.fullmatch("[0-9a-f]{64}",etag) else None
+    except Exception:return None
+
+def required_space(profile, extras, root=ROOT, update_models=True):
+    if not (root/"installed").exists():return (20 if profile=="2B" else 22)+int(extras[1])
+    need=2
+    for path,extra in ((root/"uv"/"uv.exe",1),(root/"llama"/"llama-cli.exe",2),(root/"ocr"/"tesseract.exe",1),(root/"webui-venv"/"Scripts"/"python.exe",8)):
+        if not path.exists():need+=extra
+    for name,minimum,extra in (("qwen-"+profile+".gguf",1000000000 if profile=="2B" else 2500000000,2 if profile=="2B" else 4),("guard.gguf",400000000,1)):
+        if update_models or not model_valid(root/"private"/name,minimum):need+=extra
+    return need+sum(bool(x) for x in extras)
+
+def download(url,dest,log,progress,sha=None,minimum=1,update=False):
     dest=Path(dest);dest.parent.mkdir(parents=True,exist_ok=True)
     def valid(p):
         if not p.is_file() or p.stat().st_size<minimum:return False
@@ -55,6 +82,9 @@ def download(url,dest,log,progress,sha=None,minimum=1):
         if sha:
             with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()==sha
         return True
+    if dest.suffix==".gguf" and update:
+        sha=upstream_sha(url)
+        if not sha and model_valid(dest,minimum):log("Could not check upstream revision; retaining "+dest.name);return
     if valid(dest):log("Cached: "+dest.name);return
     temp=dest.with_name(dest.name+".part")
     with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"StudyTutor/0.6"}),timeout=60) as response,temp.open("wb") as file:
@@ -68,6 +98,9 @@ def download(url,dest,log,progress,sha=None,minimum=1):
         with temp.open("rb") as f:
             if f.read(4)!=b"GGUF":raise RuntimeError("Invalid GGUF")
     if not valid(temp):raise RuntimeError("Invalid download: "+dest.name)
+    if dest.suffix==".gguf" and model_valid(dest,minimum):
+        backup=dest.with_name(dest.name+".previous")
+        if not backup.exists():os.link(dest,backup)
     temp.replace(dest)
     progress(dest.name,count,total)
 
@@ -119,12 +152,13 @@ def patch_webui_windows(venv,log):
     else:
         raise RuntimeError("Unexpected Open WebUI managed.py; review pinned version compatibility")
 
-def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=False,root=ROOT):
+def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=False,root=ROOT,update_models=True):
     if not admin():raise RuntimeError("Administrator approval is required.")
     if profile not in ("2B","4B") or lang not in ("ru","en"):raise ValueError("Invalid selection")
     root=Path(root);acl(root,log)
     private=root/"private";data=root/"webui-data";cache=root/"downloads"
     for folder in (private,data,cache):acl(folder,log,True)
+    existing_account=(data/"webui.db").exists() and not smoke
     stop(log)
     stage(1,"Python / llama.cpp / OCR")
     for name in ("tutor.py","gateway.py","webui_start.py","windows_service.py"):shutil.copy2(base/name,root/name)
@@ -136,7 +170,9 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     venv=root/"webui-venv";python=venv/"Scripts"/"python.exe"
     if not python.exists():run([uvexe,"venv","--python","3.12","--managed-python",venv],log,env)
     stage(2,"Open WebUI")
-    run([uvexe,"pip","install","--python",python,"open-webui==0.13.5"],log,env)
+    version_check=subprocess.run([str(python),"-c","import importlib.metadata as m,sys; sys.exit(m.version('open-webui')!='0.13.5')"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=CREATE_NO_WINDOW)
+    if version_check.returncode:run([uvexe,"pip","install","--python",python,"open-webui==0.13.5"],log,env)
+    else:log("Open WebUI 0.13.5 already installed")
     patch_webui_windows(venv,log)
     (data/"static").mkdir(exist_ok=True)
     binaries=root/"llama";llama=binaries/"llama-cli.exe"
@@ -162,8 +198,8 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     run([python,"-c","import open_webui,torch; print('Open WebUI / torch OK')"],log)
     stage(3,"Qwen / Qwen3Guard")
     model="qwen-"+profile+".gguf"
-    if not smoke:download("https://huggingface.co/unsloth/Qwen3.5-"+profile+"-GGUF/resolve/main/Qwen3.5-"+profile+"-Q4_K_M.gguf",private/model,log,progress,minimum=1000000000 if profile=="2B" else 2500000000)
-    if not smoke:download("https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf",private/"guard.gguf",log,progress,minimum=400000000)
+    if not smoke:download("https://huggingface.co/unsloth/Qwen3.5-"+profile+"-GGUF/resolve/main/Qwen3.5-"+profile+"-Q4_K_M.gguf",private/model,log,progress,minimum=1000000000 if profile=="2B" else 2500000000,update=update_models)
+    if not smoke:download("https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf",private/"guard.gguf",log,progress,minimum=400000000,update=update_models)
     (root/"model-name").write_text(model,encoding="utf-8")
     (root/"language").write_text(lang,encoding="utf-8")
     stage(4,"PDF / local account")
@@ -177,14 +213,16 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     try:
         wait("http://127.0.0.1:8765/health")
         wait(URL+"health")
-        account=request(URL+"api/v1/auths/signin",json.dumps({"email":email,"password":password}).encode(),timeout=20)
-        if account.get("role")!="admin":raise RuntimeError("Parent login verification failed")
-        if bootstrap.exists():
+        if not existing_account:
+            account=request(URL+"api/v1/auths/signin",json.dumps({"email":email,"password":password}).encode(),timeout=20)
+            if account.get("role")!="admin":raise RuntimeError("Parent login verification failed")
+        if bootstrap.exists() and not existing_account:
             bootstrap.unlink()
             ps("$ErrorActionPreference='Stop'; Stop-ScheduledTask -TaskName 'StudyTutor-WebUI'; Start-Sleep -Seconds 2; Start-ScheduledTask -TaskName 'StudyTutor-WebUI'",log)
         wait(URL+"health")
-        account=request(URL+"api/v1/auths/signin",json.dumps({"email":email,"password":password}).encode(),timeout=20)
-        if account.get("role")!="admin":raise RuntimeError("Parent login verification after restart failed")
+        if not existing_account:
+            account=request(URL+"api/v1/auths/signin",json.dumps({"email":email,"password":password}).encode(),timeout=20)
+            if account.get("role")!="admin":raise RuntimeError("Parent login verification after restart failed")
     except Exception:
         # Keep the protected bootstrap file if the initial login never succeeded.
         # Report diagnostics before stopping tasks; do not overwrite failure logs.
@@ -204,7 +242,11 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
         for name in TASKS:ps("Unregister-ScheduledTask -TaskName "+quote(name)+" -Confirm:$false",log,allow=True)
         log("Native Windows service and admin login smoke test passed (no LLM weights).")
         return
-    (root/"installed").touch()
+    (root/"installed").write_text("0.6.1",encoding="ascii")
+    for filename in (model,"guard.gguf"):
+        (private/(filename+".previous")).unlink(missing_ok=True)
+    for filename in ("uv.zip","llama.zip","tesseract.exe"):
+        (cache/filename).unlink(missing_ok=True)
     # Public shortcut opens only the moderated UI, no privileged launcher.
     desktop=Path(os.environ.get("PUBLIC",r"C:\Users\Public"))/"Desktop"
     if desktop.is_dir():(desktop/"StudyTutor.url").write_text("[InternetShortcut]\nURL="+URL+"\n",encoding="ascii")
