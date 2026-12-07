@@ -60,7 +60,7 @@ def transfer(response, target, progress, minimum=0, offset=0):
     return received
 
 
-def download(url, target, name, directory, minimum, expected=""):
+def download(url, target, name, directory, minimum, expected="", opener=None, token="", callback=None):
     if not url.startswith("https://"):
         raise ValueError("HTTPS required")
     target = Path(target)
@@ -70,7 +70,9 @@ def download(url, target, name, directory, minimum, expected=""):
     partial = target.with_name(target.name + "." + (expected or "unverified") + ".part")
     if not expected:
         partial.unlink(missing_ok=True)
-    progress = lambda phase, received=0, total=0: report(directory, name, phase, received, total)
+    def progress(phase, received=0, total=0):
+        report(directory, name, phase, received, total)
+        if callback: callback(phase, received, total)
     for attempt in range(5):
         try:
             offset = partial.stat().st_size if expected and partial.exists() else 0
@@ -86,7 +88,9 @@ def download(url, target, name, directory, minimum, expected=""):
             if offset:
                 headers["Range"] = f"bytes={offset}-"
             req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=60) as response:
+            if token:
+                req.add_unredirected_header("Authorization", "Bearer " + token)
+            with (opener(req, timeout=60) if opener else urllib.request.urlopen(req, timeout=60)) as response:
                 if not response.geturl().startswith("https://"):
                     raise ValueError("HTTPS redirect required")
                 received = transfer(response, partial, progress, minimum, offset)
@@ -105,6 +109,20 @@ def download(url, target, name, directory, minimum, expected=""):
             time.sleep(min(8, 2 ** attempt))
 
 
+def download_locked(name, target, directory="", callback=None, log=print):
+    from component_registry import component, mirror, SafeRedirect
+    locked = component(name)
+    expected = locked["sha256"]
+    try:
+        url, token = mirror(name)
+        log("GitHub Packages: " + name)
+        return download(url, target, name, directory, locked["minimum"], expected, urllib.request.build_opener(SafeRedirect()).open, token, callback)
+    except (OSError, ValueError, KeyError, http.client.HTTPException) as exc:
+        # Keep the digest-identical partial file for resuming at the origin.
+        log(f"Package unavailable; trying locked upstream: {exc}")
+        return download(locked["source"], target, name, directory, locked["minimum"], expected, urllib.request.build_opener(SafeRedirect()).open, callback=callback)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("url")
@@ -114,4 +132,4 @@ if __name__ == "__main__":
     parser.add_argument("minimum", type=int)
     parser.add_argument("--sha256", default="")
     args = parser.parse_args()
-    download(args.url, args.target, args.name, args.directory, args.minimum, args.sha256)
+    download_locked(args.name, args.target, args.directory)

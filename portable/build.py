@@ -6,7 +6,7 @@ if platform.system()!="Windows":
 ROOT=Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
 args=[sys.executable,"-m","PyInstaller","--noconfirm","--clean","--windowed","--onefile","--name","StudyTutor","--paths","portable"]
-for source in ("tutor.py","gateway.py","webui_start.py","windows_service.py"):
+for source in ("tutor.py","gateway.py","webui_start.py","windows_service.py","components.json"):
     args+=["--add-data",source+":."]
-args+=["portable/launcher.py"]
+args+=["--paths",".","portable/launcher.py"]
 subprocess.run(args,check=True)

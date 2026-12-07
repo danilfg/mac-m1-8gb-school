@@ -67,7 +67,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.6.4" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.7.0" {
             let check = Process()
             check.executableURL = URL(fileURLWithPath: "/usr/bin/dsmemberutil")
             check.arguments = ["checkmembership", "-U", NSUserName(), "-G", "admin"]
@@ -81,7 +81,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch {}
             if isAdmin {
                 let alert = NSAlert()
-                alert.messageText = "StudyTutor 0.6.4"
+                alert.messageText = "StudyTutor 0.7.0"
                 alert.informativeText = "Открыть учебный чат или проверить обновления? / Open chat or check for updates?"
                 alert.addButton(withTitle: "Открыть чат / Open chat")
                 alert.addButton(withTitle: "Обновить / Update")
@@ -158,7 +158,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.6.4 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.7.0 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)

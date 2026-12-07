@@ -1,6 +1,8 @@
 """Native Windows installation. No Docker, WSL or hypervisor."""
 import ctypes, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, urllib.error, zipfile
 from pathlib import Path
+import component_registry as registry
+import download_model as model_transfer
 
 ROOT=Path(os.environ.get("ProgramFiles",r"C:\Program Files"))/"StudyTutor"
 URL="http://127.0.0.1:8080/"
@@ -53,7 +55,7 @@ def model_valid(p, minimum):
 
 def upstream_sha(url):
     try:
-        req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"StudyTutor/0.6.4"})
+        req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"StudyTutor/0.7.0"})
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self,*args,**kwargs):return None
         try:
@@ -82,10 +84,21 @@ def download(url,dest,log,progress,sha=None,minimum=1,update=False):
         if sha:
             with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()==sha
         return True
-    if dest.suffix==".gguf" and update:
-        sha=upstream_sha(url)
-        if not sha and model_valid(dest,minimum):log("Could not check upstream revision; retaining "+dest.name);return
+    if dest.suffix==".gguf":
+        if not update and model_valid(dest,minimum):log("Cached: "+dest.name);return
+        locked=registry.component(dest.name)
+        sha=locked["sha256"]
     if valid(dest):log("Cached: "+dest.name);return
+    if dest.suffix==".gguf":
+        target=dest.with_name(dest.name+".download")
+        model_transfer.download_locked(dest.name,target,callback=lambda phase,count,total: progress(dest.name,count,total) if phase=="downloading" else None,log=log)
+        if not model_valid(target,minimum):raise RuntimeError("Invalid model")
+        if model_valid(dest,minimum):
+            backup=dest.with_name(dest.name+".previous")
+            if not backup.exists():os.link(dest,backup)
+        target.replace(dest)
+        progress(dest.name,dest.stat().st_size,dest.stat().st_size)
+        return
     temp=dest.with_name(dest.name+".part")
     with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"StudyTutor/0.6"}),timeout=60) as response,temp.open("wb") as file:
         total=int(response.headers.get("Content-Length","0"));count=0;last=0
@@ -242,7 +255,7 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
         for name in TASKS:ps("Unregister-ScheduledTask -TaskName "+quote(name)+" -Confirm:$false",log,allow=True)
         log("Native Windows service and admin login smoke test passed (no LLM weights).")
         return
-    (root/"installed").write_text("0.6.4",encoding="ascii")
+    (root/"installed").write_text("0.7.0",encoding="ascii")
     for filename in (model,"guard.gguf"):
         (private/(filename+".previous")).unlink(missing_ok=True)
     for filename in ("uv.zip","llama.zip","tesseract.exe"):

@@ -8,6 +8,8 @@ on:
       - macos/**
       - Install*.command
       - download_model.py
+      - component_registry.py
+      - components.json
       - tutor.py
       - gateway.py
       - webui_start.py
@@ -19,7 +21,7 @@ on:
 permissions:
   contents: read
 env:
-  RELEASE_VERSION: '0.6.4'
+  RELEASE_VERSION: '0.7.0'
 concurrency:
   group: studytutor-universal-release
   cancel-in-progress: true

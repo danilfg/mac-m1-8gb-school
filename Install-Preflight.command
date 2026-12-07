@@ -1,5 +1,5 @@
 #!/bin/bash
-STUDYTUTOR_VERSION=0.6.4
+STUDYTUTOR_VERSION=0.7.0
 WEBUI_VERSION=0.13.5
 # Never ask Homebrew questions on stdin. The native wizard uses SecurityAgent.
 export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1
@@ -98,11 +98,18 @@ model_url() {
 remote_sha() {
  /usr/bin/curl -fsSI --max-time 15 --proto '=https' "$1" | /usr/bin/awk 'tolower($1)=="x-linked-etag:" {gsub(/["\r]/,"",$2); if(length($2)==64 && $2 ~ /^[0-9a-f]+$/) print $2}' | /usr/bin/head -1
 }
+locked_model_sha() {
+ local python
+ for python in /opt/homebrew/bin/python3 /usr/bin/python3; do
+  if [[ -x "$python" ]]; then "$python" component_registry.py "$1" && return 0; fi
+ done
+ return 1
+}
 model_needs_download() {
  local file="$1" minimum="$2" expected actual
  model_valid "$BASE/private/$file" "$minimum" || return 0
  [[ "${TUTOR_UPDATE_MODELS:-0}" == 1 ]] || return 1
- expected=$(remote_sha "$(model_url "$file")" || true)
+ expected=$(locked_model_sha "$file" || true)
  if [[ -z "$expected" ]]; then echo "Could not check upstream revision: $file; retaining existing weights" >&2; return 1; fi
  actual=$(sudo /usr/bin/shasum -a 256 "$BASE/private/$file" | /usr/bin/awk '{print $1}') || return 0
  [[ "$actual" != "$expected" ]]

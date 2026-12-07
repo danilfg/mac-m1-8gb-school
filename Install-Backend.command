@@ -39,7 +39,7 @@ download() {
  local name="$1" url="$2" minimum="$3"
  local expected actual target
  if ! model_needs_download "$name" "$minimum"; then echo "Already installed: $name"; return; fi
- expected=$(remote_sha "$url" || true)
+ expected=$("$PYTHON" component_registry.py "$name")
  echo "Скачивание $name"
  target="$TMP/$name"
  if [[ $EUID -eq 0 ]]; then
