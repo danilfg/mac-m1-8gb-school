@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [qwen-2B.gguf, qwen-4B.gguf, guard.gguf, uv.zip, llama.zip]
+        component: [qwen-2B.gguf, qwen-4B.gguf, guard.gguf, uv.zip, llama.zip, minilm.safetensors]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -54,3 +54,15 @@ jobs:
           else:
               print("Anonymous manifest access verified")
           PY
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Report upstream version candidates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/check_component_updates.py

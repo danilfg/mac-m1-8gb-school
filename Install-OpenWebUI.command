@@ -164,10 +164,11 @@ fi
 tr_msg '[4/5] Загрузка модели поиска по документам' '[4/5] Downloading document embedding model'
 progress 4 "$(tr_msg 'Загрузка модели поиска по документам' 'Downloading document embedding model')"
 # Download only at installation time, as the WebUI service user.
+for helper in embedding_model.py component_registry.py components.json download_model.py; do sudo /usr/bin/install -o root -g wheel -m 644 "$helper" "$BASE/$helper"; done
 if [[ "${TUTOR_ADVANCED:-0}" == 1 ]] && embedding_ready; then
  tr_msg "Модель поиска уже установлена; пропускаем загрузку." "Document model already installed; skipping download."
 else
- if ! sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu")'; then
+ if ! sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" "$VENV/bin/python" "$BASE/embedding_model.py"; then
   embedding_ready || exit 1
   tr_msg "Не удалось проверить обновление модели поиска; используется локальная копия." "Could not check the document model update; using the local copy."
  fi

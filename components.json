@@ -47,6 +47,17 @@
       "license_url": "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12142/LICENSE",
       "model_card": "https://raw.githubusercontent.com/ggml-org/llama.cpp/b12142/README.md",
       "kind": "zip"
+    },
+    "minilm.safetensors": {
+      "package": "danilfg/studytutor-embedding",
+      "source": "https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/model.safetensors",
+      "sha256": "eaa086f0ffee582aeb45b36e34cdd1fe2d6de2bef61f8a559a1bbc9bd955917b",
+      "minimum": 450000000,
+      "license": "Apache-2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "model_card": "https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/README.md",
+      "kind": "safetensors",
+      "revision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"
     }
   }
 }

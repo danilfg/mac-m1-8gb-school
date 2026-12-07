@@ -31,6 +31,10 @@ def publish(name):
         with (path/name).open("rb") as file:
             if item.get("kind") == "zip":
                 if not zipfile.is_zipfile(path/name):raise ValueError("Invalid binary archive")
+            elif item.get("kind") == "safetensors":
+                size = int.from_bytes(file.read(8),"little")
+                if not 0 < size < 100_000_000:raise ValueError("Invalid safetensors header")
+                if not isinstance(json.loads(file.read(size)),dict):raise ValueError("Invalid safetensors metadata")
             elif file.read(4) != b"GGUF":
                 raise ValueError("Invalid model")
             file.seek(0)
