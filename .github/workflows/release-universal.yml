@@ -21,7 +21,7 @@ env:
   RELEASE_VERSION: '0.6.0'
 concurrency:
   group: studytutor-universal-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   windows:
     runs-on: windows-latest
@@ -94,6 +94,9 @@ jobs:
           Get-ChildItem "$env:ProgramFiles\StudyTutorNativeSmoke\webui-data\*.log" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 100 }
   consolidate-existing-release:
     runs-on: ubuntu-24.04
+    concurrency:
+      group: studytutor-publish-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
