@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [qwen-2B.gguf, qwen-4B.gguf, guard.gguf, uv.zip, llama.zip, minilm.safetensors, uv-macos-arm64.tar.gz, llama-macos-arm64.tar.gz, llama-macos-x64.tar.gz]
+        component: [qwen-2B.gguf, qwen-4B.gguf, guard.gguf, uv.zip, llama.zip, minilm.safetensors, uv-macos-arm64.tar.gz, llama-macos-arm64.tar.gz, llama-macos-x64.tar.gz, mmproj-2B.gguf, mmproj-4B.gguf, ocr-det.onnx, ocr-ru.onnx, ocr-en.onnx, ocr-cls.onnx]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

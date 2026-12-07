@@ -34,6 +34,9 @@ def publish(name):
                 if not zipfile.is_zipfile(path/name):raise ValueError("Invalid binary archive")
             elif item.get("kind") == "tar":
                 if not tarfile.is_tarfile(path/name):raise ValueError("Invalid binary archive")
+            elif item.get("kind") == "onnx":
+                # Digest is from the pinned RapidOCR model catalog.
+                if (path/name).stat().st_size < item["minimum"]:raise ValueError("Truncated ONNX model")
             elif item.get("kind") == "safetensors":
                 size = int.from_bytes(file.read(8),"little")
                 if not 0 < size < 100_000_000:raise ValueError("Invalid safetensors header")
