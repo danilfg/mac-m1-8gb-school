@@ -2,6 +2,7 @@ import importlib.util
 import pathlib
 import subprocess
 import shutil
+import os
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -29,7 +30,7 @@ class ReleaseUpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             u.select_release([r], "windows", "0.6.1")
 
-@unittest.skipUnless(shutil.which('bash'), 'Bash not installed')
+@unittest.skipUnless(os.name != 'nt' and shutil.which('bash'), 'POSIX Bash required')
 class DiskPreflightTests(unittest.TestCase):
     def need(self, *args):
         return int(subprocess.check_output(["bash", "-c", 'source ./Install-Preflight.command; additional_gib "$@"', "--", *args], cwd=ROOT, text=True))
