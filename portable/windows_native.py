@@ -55,7 +55,7 @@ def model_valid(p, minimum):
 
 def upstream_sha(url):
     try:
-        req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"StudyTutor/0.7.1"})
+        req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"StudyTutor/0.8.0"})
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self,*args,**kwargs):return None
         try:
@@ -66,8 +66,8 @@ def upstream_sha(url):
     except Exception:return None
 
 def required_space(profile, extras, root=ROOT, update_models=True):
-    if not (root/"installed").exists():return (20 if profile=="2B" else 22)+int(extras[1])
-    need=2
+    if not (root/"installed").exists():return (24 if profile=="2B" else 26)+int(extras[1])
+    need=2+(0 if (root/"ocr-venv"/"Scripts"/"python.exe").is_file() else 2)+(0 if model_valid(root/"private"/("mmproj-"+profile+".gguf"),600000000) else 2)
     for path,extra in ((root/"uv"/"uv.exe",1),(root/"llama"/"llama-cli.exe",2),(root/"ocr"/"tesseract.exe",1),(root/"webui-venv"/"Scripts"/"python.exe",8)):
         if not path.exists():need+=extra
     for name,minimum,extra in (("qwen-"+profile+".gguf",1000000000 if profile=="2B" else 2500000000,2 if profile=="2B" else 4),("guard.gguf",400000000,1)):
@@ -180,7 +180,7 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     existing_account=(data/"webui.db").exists() and not smoke
     stop(log)
     stage(1,"Python / llama.cpp / OCR")
-    for name in ("tutor.py","gateway.py","webui_start.py","windows_service.py","embedding_model.py","component_registry.py","components.json","download_model.py"):shutil.copy2(base/name,root/name)
+    for name in ("tutor.py","gateway.py","webui_start.py","windows_service.py","embedding_model.py","neural_ocr.py","image_analysis.py","component_registry.py","components.json","download_model.py"):shutil.copy2(base/name,root/name)
     uvdir=root/"uv";uvexe=uvdir/"uv.exe"
     if not uvexe.exists():
         archive=cache/"uv.zip";download(UV,archive,log,progress,UV_SHA);unpack(archive,uvdir)
@@ -193,6 +193,11 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     if version_check.returncode:run([uvexe,"pip","install","--python",python,"open-webui==0.13.5"],log,env)
     else:log("Open WebUI 0.13.5 already installed")
     patch_webui_windows(venv,log)
+    ocrvenv=root/"ocr-venv";ocrpython=ocrvenv/"Scripts"/"python.exe"
+    if not ocrpython.exists():run([uvexe,"venv","--python","3.12","--managed-python",ocrvenv],log,env)
+    check=subprocess.run([str(ocrpython),"-c","from importlib.metadata import version; assert version('rapidocr')=='3.10.0'; import onnxruntime,PIL"],creationflags=CREATE_NO_WINDOW,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    if check.returncode:run([uvexe,"pip","install","--python",ocrpython,"rapidocr==3.10.0","onnxruntime>=1.20,<2","pillow"],log,env)
+    run([ocrpython,root/"neural_ocr.py","--install"],log,env)
     (data/"static").mkdir(exist_ok=True)
     binaries=root/"llama";llama=binaries/"llama-cli.exe"
     if not llama.exists():
@@ -219,6 +224,9 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     model="qwen-"+profile+".gguf"
     if not smoke:download("https://huggingface.co/unsloth/Qwen3.5-"+profile+"-GGUF/resolve/main/Qwen3.5-"+profile+"-Q4_K_M.gguf",private/model,log,progress,minimum=1000000000 if profile=="2B" else 2500000000,update=update_models)
     if not smoke:download("https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf",private/"guard.gguf",log,progress,minimum=400000000,update=update_models)
+    if not smoke and (binaries/"llama-mtmd-cli.exe").exists():
+        name="mmproj-"+profile+".gguf"
+        download(registry.component(name)["source"],private/name,log,progress,minimum=600000000,update=update_models)
     (root/"model-name").write_text(model,encoding="utf-8")
     (root/"language").write_text(lang,encoding="utf-8")
     stage(4,"PDF / local account")
@@ -261,8 +269,8 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
         for name in TASKS:ps("Unregister-ScheduledTask -TaskName "+quote(name)+" -Confirm:$false",log,allow=True)
         log("Native Windows service and admin login smoke test passed (no LLM weights).")
         return
-    (root/"installed").write_text("0.7.1",encoding="ascii")
-    for filename in (model,"guard.gguf"):
+    (root/"installed").write_text("0.8.0",encoding="ascii")
+    for filename in (model,"guard.gguf","mmproj-"+profile+".gguf"):
         (private/(filename+".previous")).unlink(missing_ok=True)
     for filename in ("uv.zip","llama.zip","tesseract.exe"):
         (cache/filename).unlink(missing_ok=True)

@@ -9,6 +9,8 @@ on:
       - Install*.command
       - download_model.py
       - embedding_model.py
+      - neural_ocr.py
+      - image_analysis.py
       - scripts/macos_embedding_smoke.sh
       - component_registry.py
       - components.json
@@ -23,7 +25,7 @@ on:
 permissions:
   contents: read
 env:
-  RELEASE_VERSION: '0.7.1'
+  RELEASE_VERSION: '0.8.0'
 concurrency:
   group: studytutor-universal-release
   cancel-in-progress: true

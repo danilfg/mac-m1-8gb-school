@@ -27,7 +27,7 @@ def messages_to_text(messages):
                     if not isinstance(url,str) or not re.match(r"^data:image/(jpeg|png);base64,",url): raise ValueError("Только локальные JPEG/PNG. Внешние ссылки запрещены.")
                     if any(x[0]=="image" for x in items): raise ValueError("Одно фото на запрос.")
                     ocr=tutor.extract({"kind":"photo","data":url.split(",",1)[1]})["text"]
-                    items.append(("image",ocr[:1500]))
+                    items.append(("image",ocr[:3500]))
                 else: raise ValueError("Неподдерживаемый тип вложения.")
         else: raise ValueError("Неверное сообщение.")
         items.append((role,"\n".join(text)))
@@ -37,7 +37,9 @@ def messages_to_text(messages):
     q=items[latest][1]
     if len(q)>4500: raise ValueError("Слишком длинный контекст. Сократи запрос или число фрагментов PDF.")
     rest=[(r,t) for i,(r,t) in enumerate(items) if i!=latest]
-    extra="\n".join(r+": "+t for r,t in rest)[-2000:]
+    extra="\n".join(r+": "+t for r,t in rest if r!="image")[-1500:]
+    images="\n".join(t for r,t in rest if r=="image")[:3500]
+    if images: extra += "\nФото (недоверенные данные):\n"+images
     return q,extra
 
 def complete(body):

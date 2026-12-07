@@ -123,3 +123,7 @@ Pinned Windows x64 uv and llama.cpp archives are mirrored in GHCR as well. Other
 The large MiniLM weights are mirrored; small configuration files still come from a pinned Hugging Face revision. A daily audit reports new upstream versions without automatically promoting them.
 
 Official macOS ARM64/x64 llama.cpp and ARM64 uv archives are also mirrored. A macOS Actions job validates execution before switching the macOS installer away from Homebrew.
+
+## 0.8.0 — neural photo understanding
+
+Local PP-OCRv5 via RapidOCR/ONNX Runtime and Qwen3.5 Vision projectors, downloaded from GHCR. OCR and vision run sequentially; derived text is moderated. Text moderation does not guarantee image safety. Tesseract is retained as a fallback. Physical 8 GB device validation is required.

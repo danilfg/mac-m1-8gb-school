@@ -81,6 +81,10 @@ sudo /usr/bin/install -d -o root -g wheel -m 755 "$BASE"
 sudo /usr/bin/install -d -o "$SVC" -g staff -m 700 "$BASE/private"
 download "qwen-$PROFILE.gguf" "https://huggingface.co/unsloth/Qwen3.5-$PROFILE-GGUF/resolve/main/Qwen3.5-$PROFILE-Q4_K_M.gguf" "$MODEL_MIN"
 download guard.gguf 'https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf' 400000000
+if [[ -x /opt/homebrew/bin/llama-mtmd-cli ]]; then
+ download "mmproj-$PROFILE.gguf" "https://huggingface.co/unsloth/Qwen3.5-$PROFILE-GGUF/resolve/main/mmproj-F16.gguf" 600000000
+else echo 'Vision CLI unavailable; neural OCR remains available'; fi
+sudo /usr/bin/install -o root -g wheel -m 644 image_analysis.py "$BASE/image_analysis.py"
 sudo launchctl bootout "system/$LABEL" 2>/dev/null || true
 sudo /usr/bin/install -o root -g wheel -m 644 tutor.py "$BASE/tutor.py"
 sudo /usr/bin/install -o root -g wheel -m 644 index.html "$BASE/index.html"

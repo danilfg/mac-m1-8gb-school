@@ -68,7 +68,7 @@ class Wizard:
         self.password=tk.StringVar()
         self.events=queue.Queue()
         self.busy=False
-        root.title("StudyTutor 0.7.1")
+        root.title("StudyTutor 0.8.0")
         root.geometry("800x850")
         root.minsize(690,790)
         root.columnconfigure(0,weight=1);root.rowconfigure(0,weight=1)
@@ -120,7 +120,7 @@ class Wizard:
         self.models[1].configure(text=self.t("4B (~2,8 ГБ; RAM 16 ГБ)","4B (~2.8 GB; 16 GB RAM)"))
         low=self.profile.get()=="4B" and (self.memory is None or self.memory<16)
         self.warning.configure(text=self.t("Для Qwen3.5 4B рекомендуется 16 ГБ RAM. На 8 ГБ возможны зависания, медленные ответы и подкачка. Лучше выбрать 2B.","Qwen3.5 4B recommends 16 GB RAM. With 8 GB it may be slow or freeze. Choose 2B for better stability.") if low else "")
-        self.mandatory.configure(text=self.t("Автоматически: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. Docker не нужен.","Automatic: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, OCR, PDF. No Docker required."))
+        self.mandatory.configure(text=self.t("Автоматически: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, нейросетевое OCR, Qwen Vision, PDF. Docker не нужен.","Automatic: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, neural OCR, Qwen Vision, PDF. No Docker required."))
         self.thonny_box.configure(text=self.t("Thonny — изучение Python","Thonny — learn Python"))
         self.vscode_box.configure(text="VS Code")
         self.advanced_box.configure(text=self.t("Расширенная установка","Advanced setup"))

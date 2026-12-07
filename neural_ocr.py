@@ -1,0 +1,76 @@
+"""Local PP-OCRv5, in a separate process to release its memory before LLM inference."""
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import hashlib
+
+BASE = Path(__file__).resolve().parent
+NAMES = ("ocr-det.onnx", "ocr-ru.onnx", "ocr-en.onnx", "ocr-cls.onnx")
+MODELS = BASE / "ocr-models"
+
+
+def install():
+    from component_registry import component
+    from download_model import download_locked
+    MODELS.mkdir(parents=True, exist_ok=True)
+    for name in NAMES:
+        target = MODELS/name
+        expected = component(name)["sha256"]
+        if target.is_file():
+            with target.open("rb") as file:
+                if hashlib.file_digest(file,"sha256").hexdigest() == expected:
+                    continue
+        download_locked(name,target)
+
+
+def offline():
+    def denied(*args, **kwargs):
+        raise OSError("Network is disabled in OCR worker")
+    socket.socket.connect = denied
+    socket.socket.connect_ex = denied
+    socket.create_connection = denied
+    socket.getaddrinfo = denied
+
+
+def recognize(path):
+    offline()
+    from PIL import Image, ImageOps
+    import numpy as np
+    from rapidocr import RapidOCR
+    Image.MAX_IMAGE_PIXELS = 20_000_000
+    with Image.open(path) as source:
+        if source.width * source.height > 20_000_000:
+            raise ValueError("Image too large")
+        image = ImageOps.exif_transpose(source).convert("RGB")
+        image.thumbnail((2200,2200))
+        pixels = np.asarray(image)[:,:,::-1].copy()
+    results=[]
+    for lang, name in (("cyrillic","ocr-ru.onnx"),("en","ocr-en.onnx")):
+        engine = RapidOCR(params={
+            "Global.log_level":"error", "Global.text_score":0.0,
+            "Det.model_path":str(MODELS/"ocr-det.onnx"),"Det.ocr_version":"PP-OCRv5","Det.model_type":"mobile",
+            "Cls.model_path":str(MODELS/"ocr-cls.onnx"),"Cls.ocr_version":"PP-OCRv4","Cls.model_type":"mobile",
+            "Rec.model_path":str(MODELS/name),"Rec.lang_type":lang,"Rec.ocr_version":"PP-OCRv5","Rec.model_type":"mobile",
+            "EngineConfig.onnxruntime.intra_op_num_threads":2,"EngineConfig.onnxruntime.inter_op_num_threads":1})
+        out=engine(pixels)
+        results.append(list(zip(out.txts if out.txts is not None else [],out.scores if out.scores is not None else [])))
+        del engine
+    # The detector is identical; only compare recognition results for aligned lines.
+    a,b=results
+    if len(a)==len(b):
+        lines=[max((x,y),key=lambda p:p[1]) for x,y in zip(a,b)]
+    else:
+        lines=max(results,key=lambda rows:sum(score for _,score in rows))
+    return "\n".join(text for text,score in lines if score>=0.45).strip()
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--install",action="store_true")
+    parser.add_argument("image",nargs="?")
+    args=parser.parse_args()
+    if args.install: install()
+    else: print(json.dumps({"text":recognize(args.image)},ensure_ascii=True))

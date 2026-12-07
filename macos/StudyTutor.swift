@@ -70,7 +70,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.7.1" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.8.0" {
             let check = Process()
             check.executableURL = URL(fileURLWithPath: "/usr/bin/dsmemberutil")
             check.arguments = ["checkmembership", "-U", NSUserName(), "-G", "admin"]
@@ -84,7 +84,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch {}
             if isAdmin {
                 let alert = NSAlert()
-                alert.messageText = "StudyTutor 0.7.1"
+                alert.messageText = "StudyTutor 0.8.0"
                 alert.informativeText = "Открыть учебный чат или проверить обновления? / Open chat or check for updates?"
                 alert.addButton(withTitle: "Открыть чат / Open chat")
                 alert.addButton(withTitle: "Обновить / Update")
@@ -161,7 +161,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.7.1 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.8.0 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -204,12 +204,12 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         modelMenu.selectItem(at: min(selected, existing ? 2 : 1))
         let is4B = selected == (existing ? 2 : 1)
         advanced.title = t("Расширенная установка — выбор обновляемых компонентов", "Advanced setup — choose components to update")
-        mandatory.stringValue = t("Обязательные компоненты\nOpen WebUI • llama.cpp • Qwen3Guard (~0,5 ГБ)\nПоиск по PDF • OCR фотографий • локальные службы",
-                                  "Required components\nOpen WebUI • llama.cpp • Qwen3Guard (~0.5 GB)\nPDF search • photo OCR • local services")
+        mandatory.stringValue = t("Обязательные компоненты\nOpen WebUI • llama.cpp • Qwen3Guard (~0,5 ГБ)\nПоиск по PDF • нейросетевое OCR • Qwen Vision",
+                                  "Required components\nOpen WebUI • llama.cpp • Qwen3Guard (~0.5 GB)\nPDF search • neural OCR • Qwen Vision")
         optional.stringValue = t("Дополнительные приложения", "Optional applications")
         thonny.title = t("Thonny — изучение Python · ~0,3–0,5 ГБ", "Thonny — learn Python · ~0.3–0.5 GB")
         vscode.title = t("VS Code — программирование · ~0,5–1 ГБ", "VS Code — coding · ~0.5–1 GB")
-        let need = (is4B ? 22 : 20) + (vscode.state == .on ? 1 : 0)
+        let need = (is4B ? 26 : 24) + (vscode.state == .on ? 1 : 0)
         disk.stringValue = t("Свободно: \(freeGiB) ГиБ   /   Рекомендуется: \(need) ГиБ",
                              "Available: \(freeGiB) GiB   /   Recommended: \(need) GiB")
         detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Прогресс — в этом окне. macOS покажет стандартное окно подтверждения администратора.",
@@ -450,7 +450,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progressAction.isEnabled = true
             if rc != 0 {
                 let log = read("install.log") ?? t("Системная авторизация отменена или журнал недоступен.", "Authorization cancelled or log unavailable.")
-                diagnosticText = "StudyTutor 0.7.1 • Stage \(currentStage) • Exit \(rc)\n" + log
+                diagnosticText = "StudyTutor 0.8.0 • Stage \(currentStage) • Exit \(rc)\n" + log
                 // Keep diagnostics locally, never upload them automatically.
                 let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/StudyTutor")
                 do {

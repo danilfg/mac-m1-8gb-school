@@ -88,9 +88,12 @@ backend_ready || backend=1
 webui_ready || webui=1
 if model_needs_download "qwen-$PROFILE.gguf" "$(model_minimum "$PROFILE")"; then main=1; fi
 if model_needs_download guard.gguf 400000000; then guard=1; fi
+vision=0; if model_needs_download "mmproj-$PROFILE.gguf" 600000000; then vision=2; fi
+ocr=0; [[ -x "$BASE/ocr-venv/bin/python" ]] || ocr=2
 embedding_ready || embedding=1
 for app in $CASKS; do cask_has "$app" || ide=$((ide+1)); done
 NEED=$(additional_gib "$PROFILE" "$backend" "$webui" "$main" "$guard" "$embedding" "$ide")
+NEED=$((NEED+vision+ocr))
 if [[ "$TUTOR_UPDATE_TOOLS" == 1 && "$backend" == 0 ]]; then NEED=$((NEED+3)); fi
 FREE=$(/bin/df -g "/Library/Application Support" | /usr/bin/awk 'NR==2 {print $4}')
 tr_msg "Дополнительно нужно (оценка): $NEED GiB; доступно: $FREE GiB." "Additional space (estimate): $NEED GiB; available: $FREE GiB."
@@ -120,6 +123,19 @@ sudo /bin/chmod -R go-w "$VENV"
 else
  tr_msg "Open WebUI уже установлен; пропускаем загрузку пакетов." "Open WebUI already installed; skipping package downloads."
 fi
+# Separate neural OCR environment: avoid changing the working WebUI dependencies.
+progress 2 "$(tr_msg 'Подготовка нейросетевого OCR' 'Preparing neural OCR')"
+OCRVENV="$BASE/ocr-venv"
+for helper in neural_ocr.py component_registry.py components.json download_model.py; do sudo /usr/bin/install -o root -g wheel -m 644 "$helper" "$BASE/$helper"; done
+if [[ ! -x "$OCRVENV/bin/python" ]] || ! "$OCRVENV/bin/python" -c 'from importlib.metadata import version; assert version("rapidocr")=="3.10.0"; import onnxruntime, PIL'; then
+ sudo /usr/bin/install -d -o "$TUTOR_INSTALL_USER" -g staff -m 755 "$OCRVENV"
+ sudo /usr/sbin/chown -R "$TUTOR_INSTALL_USER":staff "$OCRVENV"
+ as_installer "$UV" venv --allow-existing --python "$PY" "$OCRVENV"
+ as_installer "$UV" pip install --python "$OCRVENV/bin/python" 'rapidocr==3.10.0' 'onnxruntime>=1.20,<2' pillow
+ sudo /usr/sbin/chown -R root:wheel "$OCRVENV"
+ sudo /bin/chmod -R go-w "$OCRVENV"
+fi
+sudo "$OCRVENV/bin/python" "$BASE/neural_ocr.py" --install
 tr_msg '[3/5] Локальная учётная запись и настройки' '[3/5] Local service account and configuration'
 progress 3 "$(tr_msg 'Локальная учётная запись родителя' 'Local parent account')"
 if ! /usr/bin/id "$WEBUSER" >/dev/null 2>&1; then
@@ -209,7 +225,7 @@ for i in {1..120}; do
   progress 6 "$(tr_msg 'Установка завершена' 'Installation complete')"
   printf '%s\n' "$STUDYTUTOR_VERSION" > "$TMP/installed"
   sudo /usr/bin/install -o root -g wheel -m 644 "$TMP/installed" "$BASE/installed"
-  for name in "qwen-$PROFILE.gguf" guard.gguf; do sudo /bin/rm -f "$BASE/private/$name.previous" "$BASE/private/$name.new"; done
+  for name in "qwen-$PROFILE.gguf" guard.gguf "mmproj-$PROFILE.gguf"; do sudo /bin/rm -f "$BASE/private/$name.previous" "$BASE/private/$name.new"; done
   if [[ "$TUTOR_UPDATE_TOOLS" == 1 ]]; then HOMEBREW_NO_AUTO_UPDATE=1 brew_cmd cleanup llama.cpp python python@3.12 uv poppler tesseract tesseract-lang || true; fi
   if [[ "${TUTOR_GUI_AUTHORIZED:-0}" != 1 ]]; then /usr/bin/open -a Safari http://127.0.0.1:8080/; fi
   exit 0

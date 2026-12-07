@@ -1,6 +1,7 @@
 """StudyTutor: local HTTP gateway. No code execution or raw model endpoint."""
 import base64, json, os, re, subprocess, tempfile, threading, urllib.parse, urllib.request
 from pathlib import Path
+import image_analysis
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -133,8 +134,35 @@ def extract(data):
             p.write_bytes(raw)
             cmd=[str(BIN/'pdftotext'),'-f','1','-l','200','-layout',str(p),'-']
         elif kind=='photo' and (raw.startswith(b'\xff\xd8\xff') or raw.startswith(b'\x89PNG\r\n\x1a\n')):
+            p=p.with_suffix(".png" if raw.startswith(b"\x89PNG") else ".jpg")
             p.write_bytes(raw)
-            cmd=[os.environ.get('TUTOR_OCR',str(BIN/'tesseract')),str(p),'stdout','-l','rus+eng','--psm','6']
+            text=""
+            try:
+                text=image_analysis.ocr(BASE,p)
+            except (OSError,ValueError,subprocess.SubprocessError):
+                pass
+            if not text:
+                # Legacy OCR remains available if the neural runtime is unavailable.
+                try:
+                    proc=subprocess.run([os.environ.get('TUTOR_OCR',str(BIN/'tesseract')),str(p),'stdout','-l','rus+eng','--psm','6'],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=90)
+                    text=proc.stdout.decode("utf-8","replace").strip()
+                except (OSError,subprocess.SubprocessError):
+                    pass
+            def permitted(value):
+                return all(guard_safe(value[max(0,i-100):i+1000]) for i in range(0,len(value),1000))
+            if text and not permitted(text): raise ValueError(REFUSAL)
+            model=PRIVATE/os.environ.get("TUTOR_MODEL_FILE","model.gguf")
+            actual=model.resolve().name
+            projector=PRIVATE/("mmproj-4B.gguf" if actual=="qwen-4B.gguf" else "mmproj-2B.gguf")
+            description=""
+            try:
+                description=image_analysis.vision(BIN/("llama-mtmd-cli.exe" if os.name=="nt" else "llama-mtmd-cli"),model,projector,p,os.getenv("TUTOR_GPU","99"))
+            except (OSError,ValueError,subprocess.SubprocessError):
+                pass
+            if description and not permitted(description): raise ValueError(REFUSAL)
+            text=("\n".join(part for part in (text,("Описание изображения (может содержать ошибки):\n"+description) if description else "") if part)).strip()
+            if not text:raise ValueError("Не удалось распознать изображение. Попробуй более чёткое фото.")
+            return dict(text=text[:6000],note="Проверь распознавание: возможны ошибки.")
         else: raise ValueError('Только PDF, JPEG и PNG.')
         try: proc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=90)
         except (OSError,subprocess.SubprocessError): raise RuntimeError('Не удалось прочитать файл.')
