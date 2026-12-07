@@ -21,6 +21,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var freeGiB: Int = 0
     var existing = false
     var advanced = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    var inventoryText = NSTextView()
     var ramGiB: Int = Int(ProcessInfo.processInfo.physicalMemory / 1073741824)
     var progressView: NSView?
     var stageText = NSTextField(wrappingLabelWithString: "")
@@ -116,7 +117,9 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(modelMenu, 220, 430, 465, 30)
         label(mandatory, 13); add(mandatory, 32, 340, 650, 77)
         label(optional, 14, .semibold); add(optional, 32, 308, 650, 25)
-        thonny.state = .on; thonny.target = self; thonny.action = #selector(changed); add(thonny, 32, 276, 650, 28)
+        thonny.state = !existing || FileManager.default.fileExists(atPath: "/Applications/Thonny.app") ? .on : .off
+        vscode.state = existing && FileManager.default.fileExists(atPath: "/Applications/Visual Studio Code.app") ? .on : .off
+        thonny.target = self; thonny.action = #selector(changed); add(thonny, 32, 276, 650, 28)
         vscode.target = self; vscode.action = #selector(changed); add(vscode, 32, 243, 650, 28)
         let separator = NSBox(frame: NSRect(x: 32, y: 222, width: 650, height: 1))
         separator.boxType = .separator; content.addSubview(separator)
@@ -131,6 +134,9 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        if !demo && existing && args.contains("--automatic-update") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.beginInstall() }
+        }
         if let folder = screenshotFolder {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 self.capture(folder, "01-installer-ru.png")
@@ -251,7 +257,13 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         downloadBar.style = .bar; downloadBar.isIndeterminate = true; downloadBar.minValue = 0; downloadBar.maxValue = 100
         add(downloadBar, 259, 18); downloadBar.startAnimation(nil)
         let note = NSTextField(wrappingLabelWithString: t("Для моделей отображается фактический объём скачанных данных и процент, когда curl сообщает общий размер. Для зависимостей без известного размера — индикатор активности.", "Model downloads show actual downloaded data and a percentage when curl reports a total. Dependencies without a known size use an activity indicator."))
-        note.textColor = .secondaryLabelColor; add(note, 150, 88)
+        note.textColor = .secondaryLabelColor; add(note, 204, 50)
+        let scroll = NSScrollView(frame: NSRect(x: 32, y: 90, width: 656, height: 110))
+        scroll.hasVerticalScroller = true; scroll.borderType = .bezelBorder
+        inventoryText = NSTextView(frame: NSRect(x: 0, y: 0, width: 630, height: 110))
+        inventoryText.isEditable = false; inventoryText.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        inventoryText.string = t("Версии будут проверены перед установкой.", "Installed versions will be checked before setup.")
+        scroll.documentView = inventoryText; v.addSubview(scroll)
         progressAction.title = t("Назад", "Back"); progressAction.target = self; progressAction.action = #selector(progressDone)
         progressAction.isEnabled = !running; progressAction.bezelStyle = .rounded
         progressAction.frame = NSRect(x: 490, y: 35, width: 198, height: 42); v.addSubview(progressAction)
@@ -286,6 +298,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 stageText.stringValue = t("Этап \(min(step,5)) из 5 — ", "Stage \(min(step,5)) of 5 — ") + String(fields[1])
             }
         }
+        if let inventory = read("inventory"), inventoryText.string != inventory { inventoryText.string = inventory }
         if let plan = read("plan") { downloadText.stringValue = plan }
         if let download = read("download") {
             let fields = download.trimmingCharacters(in: .newlines).split(separator: "\t", maxSplits: 1)

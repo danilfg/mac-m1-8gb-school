@@ -231,6 +231,7 @@ if __name__=="__main__":
         if windows_native.elevate():root.destroy();sys.exit(0)
         root.deiconify()
     wizard=Wizard(root)
+    if "--from-update" in sys.argv and windows_native.admin():root.after(300,wizard.install)
     if "--screenshots" in sys.argv:
         from PIL import ImageGrab
         target=Path(sys.argv[sys.argv.index("--screenshots")+1]);target.mkdir(parents=True,exist_ok=True)

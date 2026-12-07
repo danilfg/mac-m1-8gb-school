@@ -44,7 +44,8 @@ additional_gib() {
  local profile="$1" backend="$2" webui="$3" main="$4" guard="$5" embedding="$6" ide="$7" need
  if [[ "$backend$webui$main$guard$embedding" == 11111 ]]; then
   need=20; [[ "$profile" != 4B ]] || need=22
-  echo $((need + ide)); return
+  if (( ide > 1 )); then need=$((need+ide-1)); fi
+  echo "$need"; return
  fi
  need=$((2 + 6*backend + 8*webui + 2*guard + 2*embedding + ide))
  if [[ "$main" == 1 ]]; then
@@ -84,8 +85,31 @@ model_needs_download() {
  [[ "$actual" != "$expected" ]]
 }
 model_description() {
- local file="$1" minimum="$2"
+ local file="$1" minimum="$2" digest
  if model_valid "$BASE/private/$file" "$minimum"; then
-  printf '%s: %s MiB (GGUF)\n' "$file" "$(( $(sudo /usr/bin/stat -f %z "$BASE/private/$file") / 1048576 ))"
+  digest=$(sudo /usr/bin/shasum -a 256 "$BASE/private/$file" | /usr/bin/awk '{print substr($1,1,12)}') || digest="?"
+  printf '%s: %s MiB (GGUF, SHA256 %s…)\n' "$file" "$(( $(sudo /usr/bin/stat -f %z "$BASE/private/$file") / 1048576 ))" "$digest"
  else printf '%s: not installed / не установлена\n' "$file"; fi
+}
+
+# Replace the application bundle instead of merging stale resources into it.
+install_launcher() {
+ local target='/Applications/ИИ-репетитор.app' source="${TUTOR_APP_BUNDLE:-}" stage
+ [[ -n "$source" && -d "$source/Contents/MacOS" ]] || return 0
+ [[ "$source" != "$target" ]] || return 0
+ stage=$(sudo /usr/bin/mktemp -d '/Applications/.StudyTutor-install.XXXXXX') || return 1
+ if ! sudo /usr/bin/ditto "$source" "$stage/new.app" ||
+    ! sudo /usr/sbin/chown -R root:wheel "$stage/new.app" ||
+    ! sudo /bin/chmod -R go-w "$stage/new.app" ||
+    ! sudo /usr/bin/codesign --verify --deep --strict "$stage/new.app"; then
+  sudo /bin/rm -rf "$stage"; return 1
+ fi
+ if [[ -e "$target" || -L "$target" ]]; then
+  if ! sudo /bin/mv "$target" "$stage/old.app"; then sudo /bin/rm -rf "$stage"; return 1; fi
+ fi
+ if ! sudo /bin/mv "$stage/new.app" "$target"; then
+  if [[ -e "$stage/old.app" || -L "$stage/old.app" ]]; then sudo /bin/mv "$stage/old.app" "$target" || return 1; fi
+  sudo /bin/rm -rf "$stage"; return 1
+ fi
+ sudo /bin/rm -rf "$stage"
 }

@@ -69,12 +69,17 @@ if [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
   done
  fi
  printf '%s\n' "$inventory"
+ if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then printf '%s\n' "$inventory" > "$TUTOR_PROGRESS_DIR/inventory.tmp"; mv -f "$TUTOR_PROGRESS_DIR/inventory.tmp" "$TUTOR_PROGRESS_DIR/inventory"; fi
  if [[ "${TUTOR_ADVANCED:-0}" == 1 ]]; then
   TUTOR_UPDATE_TOOLS=0; TUTOR_UPDATE_MODELS=0
   choices=$(/usr/bin/osascript -e 'on run argv' -e 'set p to choose from list {"Homebrew / IDE", "GGUF (Qwen + Guard)"} with title "StudyTutor" with prompt (item 1 of argv) with multiple selections allowed and empty selection allowed' -e 'if p is false then error number -128' -e 'return p as text' -e 'end run' "$inventory"$'\n\n'"$(tr_msg 'Без выбора сохраняются установленные версии. Отметьте компоненты для обновления.' 'Leave empty to retain installed versions. Select components to update.')") || exit 130
   [[ "$choices" != *Homebrew* ]] || TUTOR_UPDATE_TOOLS=1
   [[ "$choices" != *GGUF* ]] || TUTOR_UPDATE_MODELS=1
  fi
+fi
+if [[ "$TUTOR_UPDATE_TOOLS" == 1 && -x "$BREW" ]]; then
+ progress 1 "$(tr_msg 'Проверка обновлений Homebrew' 'Checking Homebrew updates')"
+ "$BREW" update || tr_msg 'Не удалось обновить индекс Homebrew; используются локальные сведения.' 'Could not update Homebrew index; using local metadata.'
 fi
 backend=0; webui=0; main=0; guard=0; embedding=0; ide=0
 backend_ready || backend=1
@@ -159,10 +164,13 @@ fi
 tr_msg '[4/5] Загрузка модели поиска по документам' '[4/5] Downloading document embedding model'
 progress 4 "$(tr_msg 'Загрузка модели поиска по документам' 'Downloading document embedding model')"
 # Download only at installation time, as the WebUI service user.
-if embedding_ready; then
+if [[ "${TUTOR_ADVANCED:-0}" == 1 ]] && embedding_ready; then
  tr_msg "Модель поиска уже установлена; пропускаем загрузку." "Document model already installed; skipping download."
 else
- sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu")'
+ if ! sudo -u "$WEBUSER" env HOME="$DATA" HF_HOME="$DATA/hf" "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu")'; then
+  embedding_ready || exit 1
+  tr_msg "Не удалось проверить обновление модели поиска; используется локальная копия." "Could not check the document model update; using the local copy."
+ fi
 fi
 sudo /usr/bin/install -o root -g wheel -m 644 webui_start.py "$BASE/webui_start.py"
 printf '%s\n' "$LANGUAGE" > "$TMP/language"
@@ -190,6 +198,7 @@ for i in {1..120}; do
   tr_msg 'Open WebUI отвечает. Размер каталога:' 'Open WebUI is ready. Installation directory size:'
   sudo /usr/bin/du -sh "$BASE"
   tr_msg 'Войдите как родитель и проверьте разрешения по README.' 'Sign in as parent and verify permissions using README.'
+  install_launcher
   progress 6 "$(tr_msg 'Установка завершена' 'Installation complete')"
   printf '%s\n' "$STUDYTUTOR_VERSION" > "$TMP/installed"
   sudo /usr/bin/install -o root -g wheel -m 644 "$TMP/installed" "$BASE/installed"

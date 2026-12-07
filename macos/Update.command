@@ -8,7 +8,7 @@ chmod 700 "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 ARCHIVE=$("$PY" release_update.py macos "$WORK" 0.6.1)
 if [[ -z "$ARCHIVE" ]]; then
- /usr/bin/open -n -a '/Applications/ИИ-репетитор.app' --args --setup
+ /usr/bin/open -n -a '/Applications/ИИ-репетитор.app' --args --setup --automatic-update
  exit 0
 fi
 "$PY" - "$ARCHIVE" <<'PYTHON'
@@ -23,4 +23,4 @@ PYTHON
 /usr/bin/ditto -x -k "$ARCHIVE" "$WORK"
 APP="$WORK/StudyTutor.app"
 /usr/bin/codesign --verify --deep --strict "$APP"
-/usr/bin/open -W -n "$APP" --args --setup
+/usr/bin/open -W -n "$APP" --args --setup --automatic-update
