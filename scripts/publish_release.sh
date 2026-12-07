@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # All callers serialize publication for the same release tag.
 set -euo pipefail
+# gh must retain repository context after changing to the temporary directory.
+export GH_REPO="${GH_REPO:-${GITHUB_REPOSITORY:?Set GITHUB_REPOSITORY}}"
 version="${RELEASE_VERSION:?Set RELEASE_VERSION}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 tag="v$version"
@@ -24,6 +26,10 @@ fi
 
 if [[ "$mode" == migrate ]]; then
   [[ "$version" == 0.6.0 ]] || exit 0
+  if ! exists "$tag-macos-arm64" && ! exists "$tag-windows-x64" && [[ -s "$work/assets/$mac" && -s "$work/assets/$win" ]] && ! has "$tag" StudyTutor-macOS-arm64.zip && ! has "$tag" StudyTutor-Windows-x64.exe; then
+    echo "Legacy releases already consolidated."
+    exit 0
+  fi
   for platform in macos-arm64 windows-x64; do
     if [[ "$platform" == macos-arm64 ]]; then old=StudyTutor-macOS-arm64.zip; new="$mac"; else old=StudyTutor-Windows-x64.exe; new="$win"; fi
     legacy="$tag-$platform"
