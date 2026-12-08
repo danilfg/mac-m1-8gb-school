@@ -241,7 +241,7 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         picker.addItems(withTitles:values.map{String($0)+t(" мин"," min")})
         picker.selectItem(at:values.firstIndex(of:prefs.object(forKey:"idleMinutes") as? Int ?? 10) ?? 2)
         a.accessoryView=picker;a.addButton(withTitle:"OK");a.addButton(withTitle:t("Отмена","Cancel"))
-        if a.runModal()==.alertFirstButtonReturn{prefs.set(values[picker.indexOfSelectedItem],forKey:"idleMinutes")}
+        if a.runModal() == .alertFirstButtonReturn{prefs.set(values[picker.indexOfSelectedItem],forKey:"idleMinutes")}
     }
     @objc func toggleAuto(){
         let arg=auto ? "--auto-off":"--auto-on"
