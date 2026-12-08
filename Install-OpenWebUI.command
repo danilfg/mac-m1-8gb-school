@@ -193,7 +193,7 @@ progress 4 "$(tr_msg 'Загрузка модели поиска по докум
 # Download only at installation time, as the WebUI service user.
 # Check the actual service working directory before importing transformers.
 run_service_in "$WEBUSER" "$DATA" "$VENV/bin/python" -c 'import os; from pathlib import Path; print("Service cwd:", os.getcwd()); Path("src").resolve(); assert os.access(".", os.W_OK)'
-for helper in embedding_model.py component_registry.py components.json download_model.py; do sudo /usr/bin/install -o root -g wheel -m 644 "$helper" "$BASE/$helper"; done
+for helper in embedding_model.py speech_model.py component_registry.py components.json download_model.py; do sudo /usr/bin/install -o root -g wheel -m 644 "$helper" "$BASE/$helper"; done
 if [[ "${TUTOR_ADVANCED:-0}" == 1 ]] && embedding_ready; then
  tr_msg "Модель поиска уже установлена; пропускаем загрузку." "Document model already installed; skipping download."
 else
@@ -205,6 +205,14 @@ else
   tr_msg "Не удалось проверить обновление модели поиска; используется локальная копия." "Could not check the document model update; using the local copy."
  fi
 fi
+progress 4 "$(tr_msg 'Подготовка локального распознавания речи' 'Preparing offline speech recognition')"
+if ! "$VENV/bin/python" -c 'import faster_whisper'; then
+ sudo /usr/sbin/chown -R "$TUTOR_INSTALL_USER":staff "$VENV"
+ as_installer "$UV" pip install --python "$VENV/bin/python" 'faster-whisper>=1.2,<2'
+ sudo /usr/sbin/chown -R root:wheel "$VENV"
+ sudo /bin/chmod -R go-w "$VENV"
+fi
+run_service_in "$WEBUSER" "$DATA" /usr/bin/env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_DISABLE_TELEMETRY=1 "$VENV/bin/python" "$BASE/speech_model.py" "$DATA/whisper-tiny" --install
 progress 5 "$(tr_msg 'Запуск и проверка служб' 'Starting and checking services')"
 sudo /usr/bin/install -o root -g wheel -m 644 webui_start.py "$BASE/webui_start.py"
 printf '%s\n' "$LANGUAGE" > "$TMP/language"

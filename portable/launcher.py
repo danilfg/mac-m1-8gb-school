@@ -226,7 +226,7 @@ if __name__=="__main__":
     if not IS_WIN:
         raise SystemExit("This installer supports Windows x64 only. Use the native macOS app on Apple Silicon.")
     if "--self-test" in sys.argv:
-        resources=(BASE/"tutor.py",BASE/"gateway.py",BASE/"webui_start.py",BASE/"windows_service.py")
+        resources=(BASE/"tutor.py",BASE/"gateway.py",BASE/"webui_start.py",BASE/"windows_service.py",BASE/"speech_model.py")
         for path in resources:
             if not path.is_file(): raise SystemExit("Missing resource: "+str(path))
         sys.exit(0)

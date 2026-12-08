@@ -19,6 +19,19 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$WORK/venv/bin/python" embedding_model.
 
 # Test the actual WebUI entry point with the same environment and pinned dependencies.
 mkdir -p "$WORK/webui-data"
+if ! "$WORK/venv/bin/python" -c 'import faster_whisper'; then
+ "$WORK/venv/bin/python" -m uv pip install --python "$WORK/venv/bin/python" 'faster-whisper>=1.2,<2'
+fi
+"$WORK/venv/bin/python" speech_model.py "$WORK/webui-data/whisper-tiny" --install
+# A real synthesized spoken sentence (not an empty audio file).
+/usr/bin/say -o "$WORK/sample.aiff" "Hello, this is a test."
+HF_HUB_OFFLINE=1 "$WORK/venv/bin/python" - "$WORK/webui-data/whisper-tiny" "$WORK/sample.aiff" <<'PY'
+import sys
+from speech_model import transcribe
+text=transcribe(sys.argv[1],sys.argv[2])
+print("Offline speech recognition:",text)
+assert "test" in text.lower(), "Whisper failed to transcribe spoken fixture"
+PY
 mv "$WORK/hf" "$WORK/webui-data/hf"
 ln -s "$WORK/venv" "$WORK/webui-venv"
 cp webui_start.py "$WORK/webui_start.py"

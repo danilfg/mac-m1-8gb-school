@@ -146,6 +146,17 @@
       "license_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
       "model_card": "https://raw.githubusercontent.com/RapidAI/RapidOCR/v3.10.0/python/MODEL_LICENSES.md",
       "kind": "onnx"
+    },
+    "whisper-tiny.bin": {
+      "package": "danilfg/studytutor-whisper-tiny",
+      "source": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/c9223c2b2e52ca78e2d41e57ff1a8308d8fc9bb6/model.bin",
+      "sha256": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1",
+      "minimum": 70000000,
+      "license": "MIT",
+      "license_url": "https://raw.githubusercontent.com/openai/whisper/main/LICENSE",
+      "model_card": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/c9223c2b2e52ca78e2d41e57ff1a8308d8fc9bb6/README.md",
+      "kind": "binary",
+      "revision": "c9223c2b2e52ca78e2d41e57ff1a8308d8fc9bb6"
     }
   }
 }

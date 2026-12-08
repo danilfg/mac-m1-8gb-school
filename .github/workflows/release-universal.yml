@@ -9,6 +9,7 @@ on:
       - Install*.command
       - download_model.py
       - embedding_model.py
+      - speech_model.py
       - neural_ocr.py
       - image_analysis.py
       - scripts/macos_embedding_smoke.sh

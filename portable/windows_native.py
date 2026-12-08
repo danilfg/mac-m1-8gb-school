@@ -181,7 +181,7 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     existing_account=(data/"webui.db").exists() and not smoke
     stop(log)
     stage(1,"Python / llama.cpp / OCR")
-    for name in ("tutor.py","gateway.py","webui_start.py","windows_service.py","embedding_model.py","neural_ocr.py","image_analysis.py","component_registry.py","components.json","download_model.py"):shutil.copy2(base/name,root/name)
+    for name in ("tutor.py","gateway.py","webui_start.py","windows_service.py","embedding_model.py","speech_model.py","neural_ocr.py","image_analysis.py","component_registry.py","components.json","download_model.py"):shutil.copy2(base/name,root/name)
     uvdir=root/"uv";uvexe=uvdir/"uv.exe"
     if not uvexe.exists():
         archive=cache/"uv.zip";download(UV,archive,log,progress,UV_SHA);unpack(archive,uvdir)
@@ -235,6 +235,9 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     stage(4,"PDF / local account")
     env.update(HF_HOME=str(data/"hf"),HOME=str(data),HF_HUB_DISABLE_TELEMETRY="1")
     run([python,root/"embedding_model.py"],log,env)
+    if subprocess.run([str(python),"-c","import faster_whisper"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=CREATE_NO_WINDOW).returncode:
+        run([uvexe,"pip","install","--python",python,"faster-whisper>=1.2,<2"],log,env)
+    run([python,root/"speech_model.py",data/"whisper-tiny","--install"],log,env)
     bootstrap=data/"bootstrap.json"
     if not (data/"webui.db").exists() or smoke:
         bootstrap.write_text(json.dumps({"WEBUI_ADMIN_EMAIL":email,"WEBUI_ADMIN_PASSWORD":password}),encoding="utf-8")
