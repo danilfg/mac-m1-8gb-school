@@ -33,6 +33,39 @@ def contain_descendants():
 # Do not close this handle until the process exits: Windows then terminates
 # remaining model/OCR descendants even on a forced scheduler stop.
 _JOB=contain_descendants()
+
+def watch_stop_event():
+    import ctypes
+    from ctypes import wintypes as w
+    import threading
+    k=ctypes.WinDLL("kernel32",use_last_error=True)
+    a=ctypes.WinDLL("advapi32",use_last_error=True)
+    class SecurityAttributes(ctypes.Structure):
+        _fields_=[("nLength",w.DWORD),("lpSecurityDescriptor",ctypes.c_void_p),("bInheritHandle",w.BOOL)]
+    a.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes=[w.LPCWSTR,w.DWORD,ctypes.POINTER(ctypes.c_void_p),ctypes.POINTER(w.DWORD)]
+    a.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype=w.BOOL
+    k.CreateEventW.argtypes=[ctypes.POINTER(SecurityAttributes),w.BOOL,w.BOOL,w.LPCWSTR];k.CreateEventW.restype=w.HANDLE
+    k.LocalFree.argtypes=[ctypes.c_void_p];k.LocalFree.restype=ctypes.c_void_p
+    k.WaitForSingleObject.argtypes=[w.HANDLE,w.DWORD];k.WaitForSingleObject.restype=w.DWORD
+    sd=ctypes.c_void_p()
+    # Ordinary users can signal the fixed stop event, not change its ACL.
+    if not a.ConvertStringSecurityDescriptorToSecurityDescriptorW("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;LS)(A;;0x2;;;BU)",1,ctypes.byref(sd),None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    attrs=SecurityAttributes(ctypes.sizeof(SecurityAttributes),sd,False)
+    name="Global\\StudyTutor-Stop-"+("Gateway" if mode=="gateway.py" else "WebUI")
+    try:
+        event=k.CreateEventW(ctypes.byref(attrs),False,False,name)
+        if not event:raise ctypes.WinError(ctypes.get_last_error())
+    finally:k.LocalFree(sd)
+    def watch():
+        if k.WaitForSingleObject(event,0xffffffff)==0:
+            # Exiting the actual worker closes its job handle and ends descendants.
+            # SQLite transactions recover normally on process exit.
+            os._exit(0)
+    threading.Thread(target=watch,daemon=True,name="StudyTutor-stop").start()
+    return event
+
+_STOP_EVENT=watch_stop_event()
 os.environ.update(TUTOR_PRIVATE=str(private),TUTOR_BIN=str(base/"llama"),TUTOR_OCR=str(base/"ocr"/"tesseract.exe"),TESSDATA_PREFIX=str(base/"ocr"/"tessdata"),TUTOR_GPU="0",TUTOR_BIND="127.0.0.1",TUTOR_MODEL_FILE=(base/"model-name").read_text().strip(),TUTOR_LANG=(base/"language").read_text().strip(),HOME=str(data),HF_HOME=str(data/"hf"),TEMP=str(private),TMP=str(private),PYTHONDONTWRITEBYTECODE="1")
 # Append logs across retries and keep the task process as the actual service.
 # Redirect before loading the application so import failures are captured too.

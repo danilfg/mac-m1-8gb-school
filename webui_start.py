@@ -7,6 +7,7 @@ data=base/"webui-data"
 language=(base/"language").read_text().strip() if (base/"language").exists() else "ru"
 settings={
  "HOME":str(data),"DATA_DIR":str(data),"HF_HOME":str(data/"hf"),
+ "NO_PROXY":"127.0.0.1,localhost","no_proxy":"127.0.0.1,localhost",
  "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1","HF_HUB_DISABLE_TELEMETRY":"1","ANONYMIZED_TELEMETRY":"False",
  "WEBUI_AUTH":"True","ENABLE_SIGNUP":"False","DEFAULT_USER_ROLE":"pending","DEFAULT_LOCALE":"en-US" if language=="en" else "ru-RU",
  "ENABLE_PERSISTENT_CONFIG":"False",

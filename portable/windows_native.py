@@ -146,7 +146,7 @@ def register(root,python,log):
     # Scheduled tasks run with restricted LocalService, not SYSTEM or an admin.
     for name,script in zip(TASKS,("gateway.py","webui_start.py")):
         argument='-u "'+str(root/"windows_service.py")+'" '+script
-        code="$ErrorActionPreference='Stop'; $a=New-ScheduledTaskAction -Execute "+quote(python)+" -Argument "+quote(argument)+" -WorkingDirectory "+quote(root)+"; $account=([System.Security.Principal.SecurityIdentifier]'S-1-5-19').Translate([System.Security.Principal.NTAccount]).Value; $p=New-ScheduledTaskPrincipal -UserId $account -LogonType ServiceAccount -RunLevel Limited; $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName "+quote(name)+" -Action $a -Principal $p -Settings $s -Force | Out-Null; Start-ScheduledTask -TaskName "+quote(name)
+        code="$ErrorActionPreference='Stop'; $a=New-ScheduledTaskAction -Execute "+quote(python)+" -Argument "+quote(argument)+" -WorkingDirectory "+quote(root)+"; $account=([System.Security.Principal.SecurityIdentifier]'S-1-5-19').Translate([System.Security.Principal.NTAccount]).Value; $p=New-ScheduledTaskPrincipal -UserId $account -LogonType ServiceAccount -RunLevel Limited; $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName "+quote(name)+" -Action $a -Principal $p -Settings $s -Force | Out-Null; Start-ScheduledTask -TaskName "+quote(name)
         ps(code,log)
         # Builtin Users may read/run/end only these two fixed LocalService
         # tasks, never replace their actions, principal or security descriptor.
@@ -156,18 +156,46 @@ def register(root,python,log):
 def session_command(action):
     if action not in ("start","stop","status"):raise ValueError("Invalid service action")
     names="@("+",".join(quote(n) for n in TASKS)+")"
-    script="$ErrorActionPreference='Stop'; $s=New-Object -ComObject 'Schedule.Service'; $s.Connect(); $f=$s.GetFolder('\\'); $names="+names+"; "
+    script="$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; $s=New-Object -ComObject 'Schedule.Service'; $s.Connect(); $f=$s.GetFolder('\\'); $names="+names+"; "
     if action=="start":
         script+="foreach($name in $names){$t=$f.GetTask($name); if($t.State -ne 4 -and $t.State -ne 2){$null=$t.Run($null)}}"
     elif action=="stop":
         script+="[array]::Reverse($names); foreach($name in $names){$t=$f.GetTask($name); if($t.State -eq 4 -or $t.State -eq 2){$t.Stop(0)}}"
     else:
-        script+="$states=@(foreach($name in $names){$f.GetTask($name).State}); if(($states | Where-Object {$_ -eq 4}).Count -eq 2){'running'} elseif(($states | Where-Object {$_ -eq 4 -or $_ -eq 2}).Count -eq 0){'stopped'} else{'partial'}"
+        script+="$states=@(foreach($name in $names){[int]($f.GetTask($name).State)}); if(@($states | Where-Object {$_ -eq 4}).Count -eq 2){[Console]::WriteLine('running')} elseif(@($states | Where-Object {$_ -eq 4 -or $_ -eq 2}).Count -eq 0){[Console]::WriteLine('stopped')} else{[Console]::WriteLine('partial')}"
     import base64
     encoded=base64.b64encode(script.encode("utf-16le")).decode("ascii")
     p=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-EncodedCommand",encoded],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",creationflags=CREATE_NO_WINDOW,timeout=45)
     if p.returncode:raise RuntimeError("Service control failed: "+p.stdout.strip()[-1000:])
-    return p.stdout.strip()
+    output=p.stdout.strip()
+    if action=="status":
+        states=[line.strip() for line in output.splitlines() if line.strip() in ("running","stopped","partial")]
+        if len(states)!=1:raise RuntimeError("Unexpected scheduler status: "+output[-1000:])
+        return states[0]
+    return output
+
+
+def signal_worker_stop(name):
+    from ctypes import wintypes as w
+    k=ctypes.WinDLL("kernel32",use_last_error=True)
+    k.OpenEventW.argtypes=[w.DWORD,w.BOOL,w.LPCWSTR];k.OpenEventW.restype=w.HANDLE
+    k.SetEvent.argtypes=[w.HANDLE];k.SetEvent.restype=w.BOOL
+    k.CloseHandle.argtypes=[w.HANDLE]
+    event=k.OpenEventW(0x0002,False,"Global\\StudyTutor-Stop-"+name)
+    if not event:
+        if ctypes.get_last_error()==2:return False
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not k.SetEvent(event):raise ctypes.WinError(ctypes.get_last_error())
+        return True
+    finally:k.CloseHandle(event)
+
+
+def listening(port):
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1",port),timeout=1):return True
+    except OSError:return False
 
 
 def session_start():
@@ -177,13 +205,19 @@ def session_start():
 
 
 def session_stop():
-    session_command("stop")
-    for _ in range(30):
-        if session_command("status")=="stopped" and not healthy():
-            try:request("http://127.0.0.1:8765/health",timeout=1)
-            except Exception:return
+    # Signal the real Python processes before ending scheduler instances.
+    # This avoids leaving the venv redirector's child alive.
+    for name in ("WebUI","Gateway"):
+        signal_worker_stop(name)
+    for i in range(30):
+        ports=[p for p in (8080,8765) if listening(p)]
+        status=session_command("status")
+        if status=="stopped" and not ports:return
+        if i in (4,14):
+            for name in ("WebUI","Gateway"):signal_worker_stop(name)
+            session_command("stop")
         time.sleep(1)
-    raise RuntimeError("StudyTutor services did not stop completely")
+    raise RuntimeError(f"StudyTutor services did not stop completely: scheduler={status}, listening ports={ports}")
 
 
 def wait(url,seconds=300):
@@ -288,7 +322,8 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
             if account.get("role")!="admin":raise RuntimeError("Parent login verification failed")
         if bootstrap.exists() and not existing_account:
             bootstrap.unlink()
-            ps("$ErrorActionPreference='Stop'; Stop-ScheduledTask -TaskName 'StudyTutor-WebUI'; Start-Sleep -Seconds 2; Start-ScheduledTask -TaskName 'StudyTutor-WebUI'",log)
+            session_stop()
+            session_start()
         wait(URL+"health")
         if not existing_account:
             account=request(URL+"api/v1/auths/signin",json.dumps({"email":email,"password":password}).encode(),timeout=20)

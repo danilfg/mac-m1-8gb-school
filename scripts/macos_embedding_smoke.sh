@@ -61,6 +61,18 @@ binary=next(work.rglob("llama-completion"))
 PY
 TUTOR_PRIVATE="$WORK/chat" TUTOR_LLAMA_BIN="$(cat "$WORK/chat/runtime-path")" TUTOR_MODEL_FILE=qwen-2B.gguf TUTOR_GPU=0 TUTOR_CI_DIAGNOSTICS=1 "$WORK/venv/bin/python" gateway.py > "$WORK/gateway.log" 2>&1 &
 GATEWAY_PID=$!
+trap 'rc=$?; if [[ $rc != 0 ]]; then cat "$WORK/gateway.log" || true; fi; kill "$GATEWAY_PID" 2>/dev/null || true; wait "$GATEWAY_PID" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+gateway_ready=0
+for i in {1..30}; do
+ if /usr/bin/curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8765/v1/models > "$WORK/models.json"; then
+  "$WORK/venv/bin/python" -c 'import json,sys; assert any(x["id"]=="studytutor" for x in json.load(open(sys.argv[1]))["data"])' "$WORK/models.json"
+  gateway_ready=1; break
+ fi
+ if ! kill -0 "$GATEWAY_PID" 2>/dev/null; then break; fi
+ sleep 1
+done
+[[ "$gateway_ready" == 1 ]] || { echo "Gateway failed readiness"; exit 1; }
+echo "Real gateway model list verified"
 "$WORK/webui-venv/bin/python" "$WORK/webui_start.py" > "$WORK/webui.log" 2>&1 &
 SERVER_PID=$!
 trap 'rc=$?; if [[ $rc != 0 ]]; then tail -n 100 "$WORK/gateway.log" "$WORK/webui.log" || true; fi; kill "$SERVER_PID" "$GATEWAY_PID" 2>/dev/null || true; wait "$SERVER_PID" "$GATEWAY_PID" 2>/dev/null || true; rm -rf "$WORK"' EXIT
@@ -82,7 +94,15 @@ print("WebUI audio endpoint:",text)
 assert "test" in text.lower(), "Audio endpoint did not recognize the test recording"
 headers={"Authorization":"Bearer "+login.json()["token"]}
 question="Объясни ученику 6 класса, как складывать дроби с разными знаменателями."
+direct=requests.get("http://127.0.0.1:8765/v1/models",timeout=5)
+direct.raise_for_status()
+assert any(x["id"]=="studytutor" for x in direct.json()["data"])
+models=requests.get(base+"/api/models",headers=headers,timeout=60)
+models.raise_for_status()
+print("Authenticated WebUI model IDs:",[x["id"] for x in models.json()["data"]],flush=True)
+assert any(x["id"]=="studytutor" for x in models.json()["data"]), "WebUI cannot discover the ready gateway"
 chat=requests.post(base+"/api/chat/completions",headers=headers,json={"model":"studytutor","messages":[{"role":"user","content":question}],"stream":False,"max_tokens":256},timeout=1500)
+if not chat.ok: print("Chat HTTP error:",chat.status_code,chat.text[:1000],flush=True)
 chat.raise_for_status()
 answer=chat.json()["choices"][0]["message"]["content"]
 print("Authenticated WebUI math chat:",answer,flush=True)
