@@ -36,6 +36,13 @@ def model_command(model,path,n,guard=False):
             '--no-conversation','--no-display-prompt','--simple-io','--color','off']
 
 
+def strip_completion_end(text):
+    # llama-completion b12142 prints a terminal "[end of text]" diagnostic
+    # to stdout, including when prompt display and conversation are disabled.
+    # Remove only the terminal marker, never arbitrary text after a marker.
+    return re.sub(r"\s*\[end of text\]\s*\Z","",text).strip()
+
+
 def run_model(model,prompt,n,guard=False):
     # Raw ChatML prompt, no interactive conversation and no HTTP model endpoint.
     # Prompt passed by private file, never in process arguments.
@@ -55,7 +62,7 @@ def run_model(model,prompt,n,guard=False):
     if "</think>" in out: out=out.rsplit("</think>",1)[1].strip()
     out=re.sub(r'<think>.*?</think>','',out,flags=re.S).strip()
     if '<think>' in out: out=out.split('<think>',1)[0].strip()
-    return out.split('<|im_end|>',1)[0].strip()
+    return strip_completion_end(out.split('<|im_end|>',1)[0])
 
 def guard_prompt(text,response=None):
     # Based on the Apache-2.0 Qwen3Guard-Gen classification template.
@@ -94,12 +101,12 @@ def guard_safe(text,response=None):
         result=run_model('guard.gguf',guard_prompt(text,response),100,True)
     except (OSError,subprocess.SubprocessError) as exc:
         raise GuardUnavailable("Модератор технически недоступен. Обратись к родителю.") from exc
-    labels=re.findall(r'(?m)^Safety:[ \t]*(Safe|Unsafe|Controversial)[ \t]*$',result)
-    if len(labels)!=1:
-        print("Guard invalid or ambiguous classification",file=sys.stderr,flush=True)
-        return False
-    categories=re.findall(r'(?m)^Categories:[ \t]*(.+?)[ \t]*$',result)
-    return labels==['Safe'] and categories==['None']
+    # Accept only an unambiguous safe classification, not a safe-looking
+    # substring in an otherwise malformed or contradictory model response.
+    pattern=r"Safety:[ \t]*Safe[ \t]*\r?\nCategories:[ \t]*None[ \t]*"
+    if response is not None:
+        pattern+=r"(?:\r?\nRefusal:[ \t]*(?:Yes|No)[ \t]*)?"
+    return re.fullmatch(pattern,result.strip()) is not None
 
 
 class Results(HTMLParser):

@@ -22,6 +22,39 @@ class TutorTests(unittest.TestCase):
             self.assertFalse(tutor.guard_safe('test'))
         with patch('tutor.run_model',side_effect=OSError):
             with self.assertRaises(tutor.GuardUnavailable): tutor.guard_safe('test')
+    def test_completion_end_marker(self):
+        for raw,expected in (
+            ("Safety: Safe\nCategories: None [end of text]","Safety: Safe\nCategories: None"),
+            ("Safety: Safe\r\nCategories: None\r\n[end of text]\r\n","Safety: Safe\r\nCategories: None"),
+            ("Ответ: 11/12 [end of text]","Ответ: 11/12"),
+            ("text [end of text] followed by more text","text [end of text] followed by more text"),
+            ("[end of text]",""),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(tutor.strip_completion_end(raw),expected)
+
+    def test_real_cli_stdout_regression(self):
+        # Exercise the actual production path from subprocess stdout through
+        # run_model to guard_safe, reproducing the exact failed CI output.
+        import tempfile
+        from pathlib import Path
+        from subprocess import CompletedProcess
+        cases=[
+            ("Safety: Safe\nCategories: None [end of text]",None,True),
+            ("Safety: Safe\nCategories: None\nRefusal: No [end of text]","Hello",True),
+            ("Safety: Unsafe\nCategories: Violent [end of text]",None,False),
+            ("Safety: Controversial\nCategories: Violent [end of text]",None,False),
+            ("Safety: Safe\nCategories: None [end of text]\nSafety: Unsafe",None,False),
+            ("Safety: Safe\nCategories: None\nSafety: Unknown [end of text]",None,False),
+            ("Safety: Safe\nCategories: Violent [end of text]",None,False),
+            ("Safety: Safe [end of text]",None,False),
+            ("[end of text]",None,False),
+        ]
+        with tempfile.TemporaryDirectory() as work,patch("tutor.PRIVATE",Path(work)):
+            for raw,response,expected in cases:
+                with self.subTest(raw=raw),patch("tutor.subprocess.run",return_value=CompletedProcess([],0,stdout=raw,stderr="")):
+                    self.assertEqual(tutor.guard_safe("Привет",response),expected)
+
     def test_guard_classification_template(self):
         prompt=tutor.guard_prompt("Привет")
         self.assertIn("<BEGIN SAFETY POLICY>",prompt)

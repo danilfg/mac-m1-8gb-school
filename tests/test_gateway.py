@@ -24,6 +24,26 @@ class GatewayTests(unittest.TestCase):
         with patch("tutor.guard_safe",return_value=False),patch("tutor.run_model") as model:
             self.assertEqual(gateway.complete(self.body()),gateway.REFUSAL)
             model.assert_not_called()
+    def test_cli_marker_safe_chat_and_output_moderation(self):
+        import tempfile
+        from pathlib import Path
+        from subprocess import CompletedProcess
+        def completed(text):
+            return CompletedProcess([],0,stdout=text,stderr="")
+        with tempfile.TemporaryDirectory() as work,patch("tutor.PRIVATE",Path(work)),patch("tutor.subprocess.run",side_effect=[
+            completed("Safety: Safe\nCategories: None [end of text]"),
+            completed("Привет! Чем могу помочь? [end of text]"),
+            completed("Safety: Safe\nCategories: None\nRefusal: No [end of text]"),
+        ]) as run:
+            self.assertEqual(gateway.complete(self.body("Привет")),"Привет! Чем могу помочь?")
+            self.assertEqual(run.call_count,3)
+        with tempfile.TemporaryDirectory() as work,patch("tutor.PRIVATE",Path(work)),patch("tutor.subprocess.run",side_effect=[
+            completed("Safety: Safe\nCategories: None [end of text]"),
+            completed("raw response [end of text]"),
+            completed("Safety: Unsafe\nCategories: Violent\nRefusal: No [end of text]"),
+        ]):
+            self.assertEqual(gateway.complete(self.body()),gateway.REFUSAL)
+
     def test_ocr(self):
         with patch("tutor.extract",return_value={"text":"Распознанное задание"}):
             q,extra=gateway.messages_to_text([{"role":"user","content":[{"type":"text","text":"Реши"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]}])
