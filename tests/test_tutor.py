@@ -55,6 +55,31 @@ class TutorTests(unittest.TestCase):
                 with self.subTest(raw=raw),patch("tutor.subprocess.run",return_value=CompletedProcess([],0,stdout=raw,stderr="")):
                     self.assertEqual(tutor.guard_safe("Привет",response),expected)
 
+    def test_cpu_timeout_and_compatibility_options(self):
+        import os
+        with patch.dict(os.environ,{"TUTOR_GPU":"0"}):
+            cmd=tutor.model_command("model.gguf","prompt.txt",500)
+            self.assertEqual(tutor.model_timeout(cmd,False),600)
+            self.assertEqual(tutor.model_timeout(cmd,True),240)
+            fallback=tutor.model_command("guard.gguf","prompt.txt",100,True,compatibility=True)
+            for flag in ("--no-repack","--no-warmup","--load-mode","--flash-attn"):
+                self.assertIn(flag,fallback)
+            self.assertEqual(fallback[fallback.index("-t")+1],"1")
+            self.assertEqual(fallback[fallback.index("--load-mode")+1],"none")
+        with patch.dict(os.environ,{"TUTOR_GPU":"99"}):
+            self.assertEqual(tutor.model_timeout(tutor.model_command("model.gguf","prompt.txt",500),False),240)
+
+    def test_windows_heap_retry_discards_failed_output(self):
+        from subprocess import CalledProcessError, CompletedProcess
+        import tempfile
+        from pathlib import Path
+        failure=CalledProcessError(0xc0000374,["llama"],output="Safety: Safe\nCategories: None")
+        # Patch model_command to avoid instantiating WindowsPath on a POSIX host.
+        with tempfile.TemporaryDirectory() as work,patch("tutor.PRIVATE",Path(work)),patch("tutor.model_command",return_value=["llama","-ngl","0"]) as command,patch("tutor.is_windows",return_value=True),patch("tutor.invoke_model",side_effect=[failure,CompletedProcess([],0,stdout="Safety: Unsafe\nCategories: Violent",stderr="")]) as run:
+            self.assertFalse(tutor.guard_safe("test"))
+            self.assertEqual(run.call_count,2)
+            self.assertTrue(command.call_args.kwargs["compatibility"])
+
     def test_guard_classification_template(self):
         prompt=tutor.guard_prompt("Привет")
         self.assertIn("<BEGIN SAFETY POLICY>",prompt)

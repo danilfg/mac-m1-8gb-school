@@ -28,12 +28,38 @@ def llama_bin():
     return Path(os.environ.get("TUTOR_LLAMA_BIN",str(BIN)))
 
 
-def model_command(model,path,n,guard=False):
-    return [str(llama_bin()/('llama-completion.exe' if os.name=='nt' else 'llama-completion')),
+def is_windows():
+    return os.name=='nt'
+
+
+def model_command(model,path,n,guard=False,compatibility=False):
+    windows=is_windows()
+    gpu='0' if compatibility else os.getenv('TUTOR_GPU','0' if windows else '99')
+    cmd=[str(llama_bin()/('llama-completion.exe' if windows else 'llama-completion')),
             '-m',str(PRIVATE/(os.environ.get('TUTOR_MODEL_FILE',model) if model=='model.gguf' else model)),
-            '-f',str(path),'-c','4096','-n',str(n),'-ngl',os.getenv('TUTOR_GPU','99'),
-            '-t','4','-b','128','-ub','128','--temp','0' if guard else '0.2',
-            '--no-conversation','--no-display-prompt','--simple-io','--color','off']
+            '-f',str(path),'-c','4096','-n',str(n),'-ngl',gpu,
+            '-t','1' if compatibility else '4','-b','64' if compatibility else '128',
+            '-ub','64' if compatibility else '128','--temp','0' if guard else '0.2',
+            '--no-conversation','--no-display-prompt','--simple-io','--color','off',
+            '--no-warmup','--no-context-shift']
+    # Conservative CPU buffer configuration on Windows; use the pinned CLI's
+    # supported option names, not the retired --no-mmap flag.
+    if windows or compatibility:
+        cmd+=['--no-repack']
+    if compatibility:
+        cmd+=['--load-mode','none','--flash-attn','off','--threads-batch','1']
+    return cmd
+
+
+def model_timeout(cmd,guard):
+    # The CPU-only runners can take much longer than real Apple Metal devices.
+    return 240 if guard or cmd[cmd.index('-ngl')+1]!='0' else 600
+
+
+def invoke_model(cmd,guard):
+    return subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE,timeout=model_timeout(cmd,guard),
+                          check=True,text=True,encoding='utf-8',errors='replace')
 
 
 def strip_completion_end(text):
@@ -50,13 +76,30 @@ def run_model(model,prompt,n,guard=False):
         path=Path(d)/'prompt.txt'; path.write_text(prompt,encoding='utf-8')
         cmd=model_command(model,path,n,guard)
         try:
-            proc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240,check=True,text=True,encoding='utf-8',errors='replace')
+            try:
+                proc=invoke_model(cmd,guard)
+            except subprocess.CalledProcessError as exc:
+                # A native heap corruption exit is not a classification result.
+                # Retry once in a new process, with conservative CPU settings.
+                # Never consume or display the failed process's partial output.
+                if not is_windows() or (exc.returncode & 0xffffffff) != 0xc0000374:
+                    raise
+                print("Windows native heap failure; retrying with conservative CPU settings",file=sys.stderr,flush=True)
+                if os.environ.get("TUTOR_CI_DIAGNOSTICS")=="1":
+                    print((exc.stderr or "")[-6000:],file=sys.stderr,flush=True)
+                proc=invoke_model(model_command(model,path,n,guard,compatibility=True),guard)
         except subprocess.CalledProcessError as exc:
             match=re.search(r"invalid argument:\s*(--[\w-]+)",exc.stderr or "")
             print("Model process failed:",model,"exit",exc.returncode,match.group(1) if match else "",file=sys.stderr,flush=True)
+            if os.environ.get("TUTOR_CI_DIAGNOSTICS")=="1":
+                print((exc.stderr or "")[-6000:],file=sys.stderr,flush=True)
             raise
         except (OSError,subprocess.TimeoutExpired) as exc:
             print("Model process unavailable:",model,type(exc).__name__,file=sys.stderr,flush=True)
+            if os.environ.get("TUTOR_CI_DIAGNOSTICS")=="1" and isinstance(exc,subprocess.TimeoutExpired):
+                raw=exc.stderr or b""
+                print(raw[-6000:].decode("utf-8","replace") if isinstance(raw,bytes) else raw[-6000:],file=sys.stderr,flush=True)
+                print("Partial output bytes:",len(exc.output or b""),file=sys.stderr,flush=True)
             raise
     out=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',proc.stdout).strip()
     if "</think>" in out: out=out.rsplit("</think>",1)[1].strip()
