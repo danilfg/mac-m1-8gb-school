@@ -73,7 +73,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.8.1" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.8.2" {
             let check = Process()
             check.executableURL = URL(fileURLWithPath: "/usr/bin/dsmemberutil")
             check.arguments = ["checkmembership", "-U", NSUserName(), "-G", "admin"]
@@ -87,7 +87,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch {}
             if isAdmin {
                 let alert = NSAlert()
-                alert.messageText = "StudyTutor 0.8.1"
+                alert.messageText = "StudyTutor 0.8.2"
                 alert.informativeText = "Открыть учебный чат или проверить обновления? / Open chat or check for updates?"
                 alert.addButton(withTitle: "Открыть чат / Open chat")
                 alert.addButton(withTitle: "Обновить / Update")
@@ -167,7 +167,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.8.1 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.8.2 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -461,7 +461,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progressAction.isEnabled = true
             if rc != 0 {
                 let log = read("install.log") ?? t("Системная авторизация отменена или журнал недоступен.", "Authorization cancelled or log unavailable.")
-                diagnosticText = "StudyTutor 0.8.1 • Stage \(currentStage) • Exit \(rc)\n" + log
+                diagnosticText = "StudyTutor 0.8.2 • Stage \(currentStage) • Exit \(rc)\n" + log
                 // Keep diagnostics locally, never upload them automatically.
                 let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/StudyTutor")
                 do {

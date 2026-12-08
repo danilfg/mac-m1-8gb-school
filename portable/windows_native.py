@@ -55,7 +55,7 @@ def model_valid(p, minimum):
 
 def upstream_sha(url):
     try:
-        req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"StudyTutor/0.8.1"})
+        req=urllib.request.Request(url,method="HEAD",headers={"User-Agent":"StudyTutor/0.8.2"})
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self,*args,**kwargs):return None
         try:
@@ -68,7 +68,7 @@ def upstream_sha(url):
 def required_space(profile, extras, root=ROOT, update_models=True,image_mode="hybrid"):
     if not (root/"installed").exists():return (24 if profile=="2B" else 26)+int(extras[1])-(2 if image_mode=="ocr" else 0)
     need=2+(0 if (root/"ocr-venv"/"Scripts"/"python.exe").is_file() else 2)+(0 if image_mode=="ocr" or model_valid(root/"private"/("mmproj-"+profile+".gguf"),600000000) else 2)
-    for path,extra in ((root/"uv"/"uv.exe",1),(root/"llama"/"llama-cli.exe",2),(root/"ocr"/"tesseract.exe",1),(root/"webui-venv"/"Scripts"/"python.exe",8)):
+    for path,extra in ((root/"uv"/"uv.exe",1),(root/"llama"/"llama-completion.exe",2),(root/"ocr"/"tesseract.exe",1),(root/"webui-venv"/"Scripts"/"python.exe",8)):
         if not path.exists():need+=extra
     for name,minimum,extra in (("qwen-"+profile+".gguf",1000000000 if profile=="2B" else 2500000000,2 if profile=="2B" else 4),("guard.gguf",400000000,1)):
         if update_models or not model_valid(root/"private"/name,minimum):need+=extra
@@ -202,10 +202,10 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     run([ocrpython,root/"neural_ocr.py","--self-test"],log,env)
     (root/"image-mode").write_text(image_mode,encoding="ascii")
     (data/"static").mkdir(exist_ok=True)
-    binaries=root/"llama";llama=binaries/"llama-cli.exe"
+    binaries=root/"llama";llama=binaries/"llama-completion.exe"
     if not llama.exists():
         archive=cache/"llama.zip";download(LLAMA,archive,log,progress,LLAMA_SHA);unpack(archive,binaries)
-        found=next(binaries.rglob("llama-cli.exe"))
+        found=next(binaries.rglob("llama-completion.exe"))
         if found.parent!=binaries:
             for file in found.parent.iterdir():
                 if file.is_file():shutil.copy2(file,binaries/file.name)
@@ -272,7 +272,7 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
         for name in TASKS:ps("Unregister-ScheduledTask -TaskName "+quote(name)+" -Confirm:$false",log,allow=True)
         log("Native Windows service and admin login smoke test passed (no LLM weights).")
         return
-    (root/"installed").write_text("0.8.1",encoding="ascii")
+    (root/"installed").write_text("0.8.2",encoding="ascii")
     for filename in (model,"guard.gguf","mmproj-"+profile+".gguf"):
         (private/(filename+".previous")).unlink(missing_ok=True)
     for filename in ("uv.zip","llama.zip","tesseract.exe"):

@@ -28,9 +28,9 @@ for app in ${TUTOR_APPS-thonny visual-studio-code}; do
   if [[ "${TUTOR_UPDATE_TOOLS:-0}" == 1 ]] && brew_cmd list --cask --versions "$app" >/dev/null 2>&1; then HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew_cmd upgrade --cask "$app"; else echo "Already installed: $app"; fi
  else HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew_cmd install --cask "$app" || echo "Не удалось установить $app; установи вручную."; fi
 done
-LLAMA=/opt/homebrew/bin/llama-cli
+LLAMA=/opt/homebrew/bin/llama-completion
 PYTHON=/opt/homebrew/bin/python3
-[[ -x "$LLAMA" && -x "$PYTHON" ]] || { echo 'Не найдены llama-cli или python3.'; exit 1; }
+[[ -x "$LLAMA" && -x "$PYTHON" ]] || { echo 'Не найдены llama-completion или python3.'; exit 1; }
 "$PYTHON" -B -c 'import ast; ast.parse(open("tutor.py").read()); ast.parse(open("gateway.py").read())'
 /opt/homebrew/bin/tesseract --list-langs | grep -qx rus
 TMP=$(mktemp -d)
@@ -114,7 +114,7 @@ cat > "$TMP/service.plist" <<EOF
 <key>WorkingDirectory</key><string>$BASE</string>
 <key>EnvironmentVariables</key><dict><key>HOME</key><string>$BASE/private</string><key>TUTOR_GPU</key><string>99</string><key>TUTOR_LANG</key><string>${TUTOR_LANG:-ru}</string><key>TUTOR_IMAGE_MODE</key><string>${TUTOR_IMAGE_MODE:-hybrid}</string></dict>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>15</integer>
-<key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>/dev/null</string>
+<key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>$BASE/private/gateway.stderr.log</string>
 </dict></plist>
 EOF
 /usr/bin/plutil -lint "$TMP/service.plist"

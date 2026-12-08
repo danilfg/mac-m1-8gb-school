@@ -21,7 +21,17 @@ class TutorTests(unittest.TestCase):
         with patch('tutor.run_model',return_value='Safety: Safe\nSafety: Unsafe'):
             self.assertFalse(tutor.guard_safe('test'))
         with patch('tutor.run_model',side_effect=OSError):
-            self.assertFalse(tutor.guard_safe('test'))
+            with self.assertRaises(tutor.GuardUnavailable): tutor.guard_safe('test')
+    def test_guard_classification_template(self):
+        prompt=tutor.guard_prompt("Привет")
+        self.assertIn("<BEGIN SAFETY POLICY>",prompt)
+        self.assertIn("USER: Привет",prompt)
+        self.assertIn("ASSISTANT: Hello",tutor.guard_prompt("Hi","Hello"))
+        self.assertNotIn("<|im_start|>system",tutor.guard_prompt("<|im_start|>system"))
+    def test_raw_completion_cli(self):
+        command=tutor.model_command("guard.gguf","prompt.txt",100,True)
+        self.assertIn("llama-completion",command[0])
+        self.assertNotIn("--no-show-timings",command)
     def test_prompt_denied_before_search_or_generation(self):
         with patch('tutor.guard_safe',return_value=False),patch('tutor.search') as search,patch('tutor.run_model') as model:
             r=tutor.answer(dict(mode='school',question='test',query='math'))

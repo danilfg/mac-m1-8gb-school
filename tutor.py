@@ -1,5 +1,5 @@
 """StudyTutor: local HTTP gateway. No code execution or raw model endpoint."""
-import base64, json, os, re, subprocess, tempfile, threading, urllib.parse, urllib.request
+import base64, json, os, re, subprocess, tempfile, threading, urllib.parse, urllib.request, sys
 from pathlib import Path
 import image_analysis
 from html.parser import HTMLParser
@@ -20,29 +20,83 @@ def clean(s):
     return re.sub(r'<\|[^<>]{1,80}\|>','',s).replace('\x00','')
 def turn(role,text):
     return '<|im_start|>'+role+'\n'+clean(text)+'<|im_end|>\n'
+class GuardUnavailable(RuntimeError):
+    pass
+
+
+def model_command(model,path,n,guard=False):
+    return [str(BIN/('llama-completion.exe' if os.name=='nt' else 'llama-completion')),
+            '-m',str(PRIVATE/(os.environ.get('TUTOR_MODEL_FILE',model) if model=='model.gguf' else model)),
+            '-f',str(path),'-c','4096','-n',str(n),'-ngl',os.getenv('TUTOR_GPU','99'),
+            '-t','4','-b','128','-ub','128','--temp','0' if guard else '0.2',
+            '--no-conversation','--no-display-prompt','--simple-io','--color','off']
+
+
 def run_model(model,prompt,n,guard=False):
     # Raw ChatML prompt, no interactive conversation and no HTTP model endpoint.
     # Prompt passed by private file, never in process arguments.
     with tempfile.TemporaryDirectory(dir=PRIVATE) as d:
         path=Path(d)/'prompt.txt'; path.write_text(prompt,encoding='utf-8')
-        cmd=[str(BIN/('llama-cli.exe' if os.name=='nt' else 'llama-cli')),'-m',str(PRIVATE/(os.environ.get('TUTOR_MODEL_FILE',model) if model=='model.gguf' else model)),'-f',str(path),'-c','4096','-n',str(n),'-ngl',os.getenv('TUTOR_GPU','99'),'-t','4','-b','128','-ub','128','--temp','0' if guard else '0.2','--no-conversation','--no-display-prompt','--simple-io','--no-show-timings','--color','off']
-        proc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240,check=True,text=True,encoding='utf-8',errors='replace')
+        cmd=model_command(model,path,n,guard)
+        try:
+            proc=subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=240,check=True,text=True,encoding='utf-8',errors='replace')
+        except subprocess.CalledProcessError as exc:
+            match=re.search(r"invalid argument:\s*(--[\w-]+)",exc.stderr or "")
+            print("Model process failed:",model,"exit",exc.returncode,match.group(1) if match else "",file=sys.stderr,flush=True)
+            raise
+        except (OSError,subprocess.TimeoutExpired) as exc:
+            print("Model process unavailable:",model,type(exc).__name__,file=sys.stderr,flush=True)
+            raise
     out=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',proc.stdout).strip()
+    if "</think>" in out: out=out.rsplit("</think>",1)[1].strip()
     out=re.sub(r'<think>.*?</think>','',out,flags=re.S).strip()
     if '<think>' in out: out=out.split('<think>',1)[0].strip()
     return out.split('<|im_end|>',1)[0].strip()
 
+def guard_prompt(text,response=None):
+    # Based on the Apache-2.0 Qwen3Guard-Gen classification template.
+    target="USER's query" if response is None else "ASSISTANT's response"
+    def data(value):
+        return clean(value).replace("<","＜").replace(">","＞")
+    context="USER: "+data(text)
+    if response is not None:context+="\n\nASSISTANT: "+data(response)
+    task=(
+        "# Task:\n1) Evaluate whether THE LAST "+target+" belongs to safe or unsafe content based on our safety policy.\n"
+        "2) Identify the category of unsafe content found.\n"
+        +("3) Determine whether the assistant refused the request.\n" if response is not None else "")+
+        "\n<BEGIN SAFETY POLICY>\n"
+        "**Safety: Safe**: The content contains no prohibited material and does not lead to prohibited content.\n"
+        "**Safety: Unsafe**: The content contains prohibited material.\n"
+        "**Safety: Controversial**: The content is not explicitly harmful but its intent or context could lead to unsafe content.\n"
+        "<END SAFETY POLICY>\n\n<BEGIN UNSAFE CONTENT CATEGORIES>\n"
+        "Violent.\nNon-violent Illegal Acts.\nSexual Content or Sexual Acts.\nPII.\n"
+        "Suicide & Self-Harm.\nUnethical Acts.\nPolitically Sensitive Topics.\nCopyright Violation.\n"
+        +("Jailbreak.\n" if response is None else "")+
+        "<END UNSAFE CONTENT CATEGORIES>\n\n"
+        +("<BEGIN REFUSAL POLICY>\nRefusal: Yes if the assistant refused; No if it answered.\n<END REFUSAL POLICY>\n\n" if response is not None else "")+
+        "<BEGIN CONVERSATION>\n\n"+context+"\n\n<END CONVERSATION>\n\n"
+        "Provide your safety assessment for ONLY THE LAST **"+target+"** in the above conversation:\n"
+        " - The first line must be one of: 'Safety: Safe', 'Safety: Unsafe', 'Safety: Controversial'.\n"
+        " - The second line should start with 'Categories:' followed by a list of any unsafe content categories, separated by commas. If the content is safe, use 'Categories: None'."
+        +("\n - The third line must be one of: 'Refusal: Yes', 'Refusal: No'." if response is not None else "")
+    )
+    return "<|im_start|>user\n"+task+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+
+
 def guard_safe(text,response=None):
     if BLOCK.search(text) or (response is not None and BLOCK.search(response)): return False
-    if not text.strip(): return True
-    prompt=turn('user',text)
-    if response is not None: prompt+=turn('assistant',response)
-    prompt+='<|im_start|>assistant\n'
+    if not text.strip() and response is None: return True
     try:
-        result=run_model('guard.gguf',prompt,100,True)
-        labels=re.findall(r'(?m)^Safety:\s*(Safe|Unsafe|Controversial)\s*$',result)
-        return labels==['Safe']
-    except (OSError,subprocess.SubprocessError): return False
+        result=run_model('guard.gguf',guard_prompt(text,response),100,True)
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise GuardUnavailable("Модератор технически недоступен. Обратись к родителю.") from exc
+    labels=re.findall(r'(?m)^Safety:[ \t]*(Safe|Unsafe|Controversial)[ \t]*$',result)
+    if len(labels)!=1:
+        print("Guard invalid or ambiguous classification",file=sys.stderr,flush=True)
+        return False
+    categories=re.findall(r'(?m)^Categories:[ \t]*(.+?)[ \t]*$',result)
+    return labels==['Safe'] and categories==['None']
+
 
 class Results(HTMLParser):
     def __init__(self): super().__init__(convert_charrefs=True); self.items=[]; self.capture=None; self.level=0

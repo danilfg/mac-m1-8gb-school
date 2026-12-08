@@ -1,5 +1,5 @@
 #!/bin/bash
-STUDYTUTOR_VERSION=0.8.1
+STUDYTUTOR_VERSION=0.8.2
 WEBUI_VERSION=0.13.5
 # Never ask Homebrew questions on stdin. The native wizard uses SecurityAgent.
 export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1
@@ -63,7 +63,7 @@ ensure_formulae() {
 backend_ready() {
  local formula
  for formula in llama.cpp python poppler tesseract tesseract-lang python@3.12 uv; do brew_has "$formula" || return 1; done
- [[ -x /opt/homebrew/bin/llama-cli && -x "$PY" && -x "$UV" ]]
+ [[ -x /opt/homebrew/bin/llama-completion && -x "$PY" && -x "$UV" ]]
 }
 webui_version() { "$VENV/bin/python" -c 'import importlib.metadata as m; print(m.version("open-webui"))' 2>/dev/null; }
 webui_ready() { [[ -x "$VENV/bin/python" && -x "$VENV/bin/open-webui" ]] && [[ $(webui_version) == "$WEBUI_VERSION" ]]; }
