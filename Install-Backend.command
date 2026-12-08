@@ -22,15 +22,14 @@ if [[ ! -x /opt/homebrew/bin/brew ]]; then
  fi
  [[ -x "$BREW" ]] || { echo 'Homebrew installation failed'; exit 1; }
 fi
-ensure_formulae llama.cpp python poppler tesseract tesseract-lang
+ensure_formulae python poppler tesseract tesseract-lang
 for app in ${TUTOR_APPS-thonny visual-studio-code}; do
  if cask_has "$app"; then
   if [[ "${TUTOR_UPDATE_TOOLS:-0}" == 1 ]] && brew_cmd list --cask --versions "$app" >/dev/null 2>&1; then HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew_cmd upgrade --cask "$app"; else echo "Already installed: $app"; fi
  else HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew_cmd install --cask "$app" || echo "Не удалось установить $app; установи вручную."; fi
 done
-LLAMA=/opt/homebrew/bin/llama-completion
 PYTHON=/opt/homebrew/bin/python3
-[[ -x "$LLAMA" && -x "$PYTHON" ]] || { echo 'Не найдены llama-completion или python3.'; exit 1; }
+[[ -x "$PYTHON" ]] || { echo "Python not found"; exit 1; }
 "$PYTHON" -B -c 'import ast; ast.parse(open("tutor.py").read()); ast.parse(open("gateway.py").read())'
 /opt/homebrew/bin/tesseract --list-langs | grep -qx rus
 TMP=$(mktemp -d)
@@ -79,11 +78,14 @@ if ! /usr/bin/id "$SVC" >/dev/null 2>&1; then
 fi
 sudo /usr/bin/install -d -o root -g wheel -m 755 "$BASE"
 sudo /usr/bin/install -d -o "$SVC" -g staff -m 700 "$BASE/private"
+sudo launchctl bootout "system/$LABEL" 2>/dev/null || true
+sudo "$PYTHON" llama_runtime.py "$BASE"
+run_service_in "$SVC" "$BASE/private" "$BASE/llama/llama-completion" --version
 download "qwen-$PROFILE.gguf" "https://huggingface.co/unsloth/Qwen3.5-$PROFILE-GGUF/resolve/main/Qwen3.5-$PROFILE-Q4_K_M.gguf" "$MODEL_MIN"
 download guard.gguf 'https://huggingface.co/QuantFactory/Qwen3Guard-Gen-0.6B-GGUF/resolve/main/Qwen3Guard-Gen-0.6B.Q4_K_M.gguf' 400000000
 if [[ "${TUTOR_IMAGE_MODE:-hybrid}" == ocr ]]; then
  echo "Neural OCR only"
-elif [[ -x /opt/homebrew/bin/llama-mtmd-cli ]]; then
+elif [[ -x "$BASE/llama/llama-mtmd-cli" ]]; then
  download "mmproj-$PROFILE.gguf" "https://huggingface.co/unsloth/Qwen3.5-$PROFILE-GGUF/resolve/main/mmproj-F16.gguf" 600000000
 else echo 'Vision CLI unavailable; neural OCR remains available'; fi
 sudo /usr/bin/install -o root -g wheel -m 644 image_analysis.py "$BASE/image_analysis.py"
@@ -112,7 +114,7 @@ cat > "$TMP/service.plist" <<EOF
 <key>ProgramArguments</key><array><string>$PYTHON</string><string>-B</string><string>$BASE/$ENTRY</string></array>
 <key>UserName</key><string>$SVC</string>
 <key>WorkingDirectory</key><string>$BASE</string>
-<key>EnvironmentVariables</key><dict><key>HOME</key><string>$BASE/private</string><key>TUTOR_GPU</key><string>99</string><key>TUTOR_LANG</key><string>${TUTOR_LANG:-ru}</string><key>TUTOR_IMAGE_MODE</key><string>${TUTOR_IMAGE_MODE:-hybrid}</string></dict>
+<key>EnvironmentVariables</key><dict><key>HOME</key><string>$BASE/private</string><key>TUTOR_GPU</key><string>99</string><key>TUTOR_LLAMA_BIN</key><string>$BASE/llama</string><key>TUTOR_LANG</key><string>${TUTOR_LANG:-ru}</string><key>TUTOR_IMAGE_MODE</key><string>${TUTOR_IMAGE_MODE:-hybrid}</string></dict>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>15</integer>
 <key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>$BASE/private/gateway.stderr.log</string>
 </dict></plist>
@@ -135,7 +137,19 @@ if [[ "${TUTOR_EDITION:-legacy}" != openwebui || -z "${TUTOR_APP_BUNDLE:-}" ]]; 
 fi
 for i in {1..15}; do
  if /usr/bin/curl -fsS --max-time 2 http://127.0.0.1:8765/health; then
-  echo; echo 'Служба доступна. Проверь генерацию и модерацию по README до использования ребёнком.'
+  echo; echo "Gateway reachable; checking real chat and moderation."
+  if [[ "${TUTOR_EDITION:-legacy}" == openwebui ]]; then
+   "$PYTHON" - <<'PY'
+import json,urllib.request
+body=json.dumps({"model":"studytutor","messages":[{"role":"user","content":"Привет"}]}).encode()
+request=urllib.request.Request("http://127.0.0.1:8765/v1/chat/completions",data=body,headers={"Content-Type":"application/json"})
+with urllib.request.urlopen(request,timeout=600) as response:
+    answer=json.load(response)["choices"][0]["message"]["content"]
+if not answer.strip() or answer.startswith(("Не могу показать этот ответ","I cannot show this response")):
+    raise RuntimeError("Real chat check failed: safe greeting refused or empty")
+print("Real moderated greeting verified",flush=True)
+PY
+  fi
   if [[ "${TUTOR_EDITION:-legacy}" != openwebui ]]; then /usr/bin/open -a Safari "$URL"; fi
   exit 0
  fi

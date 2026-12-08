@@ -8,6 +8,7 @@ on:
       - macos/**
       - Install*.command
       - download_model.py
+      - llama_runtime.py
       - embedding_model.py
       - speech_model.py
       - neural_ocr.py
@@ -142,14 +143,17 @@ jobs:
       - run: python neural_ocr.py --install
       - run: python neural_ocr.py --self-test
       - run: python scripts/vision_smoke.py
-  real-chat-smoke:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-          - os: windows-latest
-    runs-on: ${{ matrix.os }}
+  real-chat-macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/chat_smoke.py
+  real-chat-windows:
+    runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -158,7 +162,7 @@ jobs:
           python-version: '3.12'
       - run: python scripts/chat_smoke.py
   publish-macos:
-    needs: [apple-silicon, macos-embedding-smoke, macos-vision-smoke, real-chat-smoke, consolidate-existing-release]
+    needs: [apple-silicon, macos-embedding-smoke, macos-vision-smoke, real-chat-macos, consolidate-existing-release]
     runs-on: ubuntu-24.04
     concurrency:
       group: studytutor-publish-${{ github.repository }}-${{ github.ref }}
@@ -189,7 +193,7 @@ jobs:
           git pull --rebase origin main
           git push origin HEAD:main
   publish-windows:
-    needs: [windows, windows-native-smoke, real-chat-smoke, consolidate-existing-release]
+    needs: [windows, windows-native-smoke, real-chat-windows, consolidate-existing-release]
     runs-on: ubuntu-24.04
     concurrency:
       group: studytutor-publish-${{ github.repository }}-${{ github.ref }}

@@ -24,8 +24,12 @@ class GuardUnavailable(RuntimeError):
     pass
 
 
+def llama_bin():
+    return Path(os.environ.get("TUTOR_LLAMA_BIN",str(BIN)))
+
+
 def model_command(model,path,n,guard=False):
-    return [str(BIN/('llama-completion.exe' if os.name=='nt' else 'llama-completion')),
+    return [str(llama_bin()/('llama-completion.exe' if os.name=='nt' else 'llama-completion')),
             '-m',str(PRIVATE/(os.environ.get('TUTOR_MODEL_FILE',model) if model=='model.gguf' else model)),
             '-f',str(path),'-c','4096','-n',str(n),'-ngl',os.getenv('TUTOR_GPU','99'),
             '-t','4','-b','128','-ub','128','--temp','0' if guard else '0.2',
@@ -211,7 +215,7 @@ def extract(data):
             projector=PRIVATE/("mmproj-4B.gguf" if actual=="qwen-4B.gguf" else "mmproj-2B.gguf")
             description=""
             try:
-                if mode!="ocr":description=image_analysis.vision(BIN/("llama-mtmd-cli.exe" if os.name=="nt" else "llama-mtmd-cli"),model,projector,p,os.getenv("TUTOR_GPU","99"))
+                if mode!="ocr":description=image_analysis.vision(llama_bin()/("llama-mtmd-cli.exe" if os.name=="nt" else "llama-mtmd-cli"),model,projector,p,os.getenv("TUTOR_GPU","99"))
             except (OSError,ValueError,subprocess.SubprocessError):
                 pass
             if not description and mode=="vision":

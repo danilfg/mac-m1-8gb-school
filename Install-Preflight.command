@@ -62,8 +62,8 @@ ensure_formulae() {
 }
 backend_ready() {
  local formula
- for formula in llama.cpp python poppler tesseract tesseract-lang python@3.12 uv; do brew_has "$formula" || return 1; done
- [[ -x /opt/homebrew/bin/llama-completion && -x "$PY" && -x "$UV" ]]
+ for formula in python poppler tesseract tesseract-lang python@3.12 uv; do brew_has "$formula" || return 1; done
+ [[ -x "$BASE/llama/llama-completion" && -x "$PY" && -x "$UV" ]]
 }
 webui_version() { "$VENV/bin/python" -c 'import importlib.metadata as m; print(m.version("open-webui"))' 2>/dev/null; }
 webui_ready() { [[ -x "$VENV/bin/python" && -x "$VENV/bin/open-webui" ]] && [[ $(webui_version) == "$WEBUI_VERSION" ]]; }

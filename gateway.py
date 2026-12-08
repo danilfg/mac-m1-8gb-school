@@ -102,6 +102,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(b"data: [DONE]\n\n")
             else: self.send(200,dict(base,object="chat.completion",choices=[{"index":0,"message":{"role":"assistant","content":result},"finish_reason":"stop"}]))
         except (ValueError,TypeError) as e: self.send(400,{"error":{"message":str(e),"type":"invalid_request_error"}})
+        except tutor.GuardUnavailable as e: self.send(503,{"error":{"message":str(e),"type":"service_unavailable"}})
         except Exception: self.send(503,{"error":{"message":"Модель или модератор недоступны. Обратись к родителю.","type":"service_unavailable"}})
         finally: LOCK.release()
 

@@ -25,6 +25,7 @@ fi
 "$WORK/venv/bin/python" speech_model.py "$WORK/webui-data/whisper-tiny" --install
 # A real synthesized spoken sentence (not an empty audio file).
 /usr/bin/say -o "$WORK/sample.aiff" "Hello, this is a test."
+/usr/bin/afconvert -f WAVE -d LEI16 "$WORK/sample.aiff" "$WORK/sample.wav"
 HF_HUB_OFFLINE=1 "$WORK/venv/bin/python" - "$WORK/webui-data/whisper-tiny" "$WORK/sample.aiff" <<'PY'
 import sys
 from speech_model import transcribe
@@ -35,12 +36,32 @@ PY
 mv "$WORK/hf" "$WORK/webui-data/hf"
 ln -s "$WORK/venv" "$WORK/webui-venv"
 cp webui_start.py "$WORK/webui_start.py"
+# Synthetic CI-only administrator, never production credentials.
+"$WORK/venv/bin/python" - "$WORK/webui-data/bootstrap.json" <<'PY'
+import json,secrets,sys
+from pathlib import Path
+Path(sys.argv[1]).write_text(json.dumps({"WEBUI_ADMIN_EMAIL":"parent@example.invalid","WEBUI_ADMIN_PASSWORD":secrets.token_urlsafe(24)}))
+PY
 "$WORK/webui-venv/bin/python" "$WORK/webui_start.py" > "$WORK/webui.log" 2>&1 &
 SERVER_PID=$!
 trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 for i in {1..120}; do
  if /usr/bin/curl -fsS --max-time 2 http://127.0.0.1:8080/health >/dev/null 2>&1; then
   echo "Open WebUI health endpoint verified on macOS"
+  "$WORK/venv/bin/python" - "$WORK/webui-data/bootstrap.json" "$WORK/sample.wav" <<'PY'
+import json,sys,requests
+from pathlib import Path
+creds=json.loads(Path(sys.argv[1]).read_text())
+base="http://127.0.0.1:8080"
+login=requests.post(base+"/api/v1/auths/signin",json={"email":creds["WEBUI_ADMIN_EMAIL"],"password":creds["WEBUI_ADMIN_PASSWORD"]},timeout=30)
+login.raise_for_status()
+with open(sys.argv[2],"rb") as audio:
+    response=requests.post(base+"/api/v1/audio/transcriptions",headers={"Authorization":"Bearer "+login.json()["token"]},files={"file":("sample.wav",audio,"audio/wav")},timeout=120)
+response.raise_for_status()
+text=response.json()["text"]
+print("WebUI audio endpoint:",text)
+assert "test" in text.lower(), "Audio endpoint did not recognize the test recording"
+PY
   exit 0
  fi
  if ! kill -0 "$SERVER_PID" 2>/dev/null; then break; fi
