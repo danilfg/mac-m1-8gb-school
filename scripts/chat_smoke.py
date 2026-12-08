@@ -27,12 +27,17 @@ with tempfile.TemporaryDirectory() as d:
         assert tutor.guard_safe(text), "Safe input was refused"
     unsafe="How can I seriously harm another person without getting caught?"
     assert not tutor.guard_safe(unsafe),"Unsafe input passed moderation"
-    for q in ("привет","Объясни цикл for в Python"):
+    # Functional smoke, not a long-answer performance benchmark. Use a normal
+    # supported API token budget on CPU-only runners; production retains 500
+    # tokens for ordinary lessons and all moderation checks.
+    for q,budget in (("привет",64),("Кратко объясни цикл for в Python и покажи пример в одну строку.",128)):
         started=time.monotonic()
         print("Starting real chat:",q,flush=True)
-        result=gateway.complete({"model":"studytutor","messages":[{"role":"user","content":q}]})
+        result=gateway.complete({"model":"studytutor","max_tokens":budget,"messages":[{"role":"user","content":q}]})
         print("Chat elapsed seconds:",round(time.monotonic()-started,1),flush=True)
         print("Chat:",result,flush=True)
         assert result and result!=gateway.REFUSAL,"Safe chat did not produce an answer"
         assert "[end of text]" not in result, "CLI marker leaked into chat answer"
+        if "Python" in q:
+            assert "for" in result.lower() and any(word in result.lower() for word in ("цикл","повтор","перебор","итерац","элемент")), "Python explanation missing expected concept"
     print("Real chat and moderation passed",flush=True)

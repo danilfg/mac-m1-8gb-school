@@ -17,6 +17,20 @@ class GatewayTests(unittest.TestCase):
             search.assert_not_called()
             self.assertIn("Нет результатов",gateway.complete(self.body("/поиск Python цикл")))
             search.assert_called_once_with("Python цикл","code")
+    def test_response_budget_does_not_change_guard(self):
+        with patch("tutor.guard_safe",return_value=True) as guard,patch("tutor.run_model",return_value="Ответ") as model:
+            gateway.complete(self.body("Привет"))
+            self.assertEqual(model.call_args.args[2],64)
+            self.assertEqual(guard.call_count,2)
+            gateway.complete(self.body(max_tokens=128))
+            self.assertEqual(model.call_args.args[2],128)
+            gateway.complete(self.body(max_completion_tokens=120))
+            self.assertEqual(model.call_args.args[2],120)
+            gateway.complete(self.body())
+            self.assertEqual(model.call_args.args[2],500)
+        for bad in (0,-1,True,"128"):
+            with self.assertRaises(ValueError): gateway.complete(self.body(max_tokens=bad))
+
     def test_output_moderated(self):
         with patch("tutor.guard_safe",side_effect=[True,False]),patch("tutor.run_model",return_value="raw"):
             self.assertEqual(gateway.complete(self.body()),gateway.REFUSAL)

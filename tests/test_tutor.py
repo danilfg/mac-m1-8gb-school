@@ -55,6 +55,22 @@ class TutorTests(unittest.TestCase):
                 with self.subTest(raw=raw),patch("tutor.subprocess.run",return_value=CompletedProcess([],0,stdout=raw,stderr="")):
                     self.assertEqual(tutor.guard_safe("Привет",response),expected)
 
+    def test_generation_budget(self):
+        for greeting in ("Привет!", "Hello", "Добрый день"):
+            self.assertEqual(tutor.generation_budget(greeting),64)
+        self.assertEqual(tutor.generation_budget("Привет",32),32)
+        self.assertEqual(tutor.generation_budget("Привет",has_context=True),500)
+        self.assertEqual(tutor.generation_budget("Привет, объясни дроби"),500)
+        self.assertEqual(tutor.generation_budget("Объясни цикл for",128),128)
+        self.assertEqual(tutor.generation_budget("Объясни цикл for",9999),500)
+        for bad in (0,-1,True,"128",1.5):
+            with self.assertRaises(ValueError): tutor.generation_budget("Привет",bad)
+
+    def test_threads_respect_cpu_count(self):
+        with patch("tutor.os.cpu_count",return_value=3):
+            cmd=tutor.model_command("model.gguf","prompt.txt",500)
+            self.assertEqual(cmd[cmd.index("-t")+1],"3")
+
     def test_cpu_timeout_and_compatibility_options(self):
         import os
         with patch.dict(os.environ,{"TUTOR_GPU":"0"}):
