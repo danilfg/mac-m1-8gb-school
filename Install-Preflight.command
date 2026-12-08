@@ -1,8 +1,8 @@
 #!/bin/bash
-STUDYTUTOR_VERSION=0.8.2
+STUDYTUTOR_VERSION=0.8.3
 WEBUI_VERSION=0.13.5
 # Never ask Homebrew questions on stdin. The native wizard uses SecurityAgent.
-export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1
+export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
 if [[ $EUID -eq 0 ]]; then
  [[ -n "${TUTOR_INSTALL_USER:-}" && "$TUTOR_INSTALL_USER" != root ]] || { echo "Missing installer account"; exit 1; }
  [[ "$(/usr/bin/dsmemberutil checkmembership -U "$TUTOR_INSTALL_USER" -G admin)" == *"is a member"* ]] || { echo "Administrator account required"; exit 1; }
@@ -31,6 +31,28 @@ gui_dialog() {
  else /usr/bin/osascript "$@"; fi
 }
 brew_cmd() { as_installer "$BREW" "$@"; }
+
+# Ordinary installs/updates repair missing dependencies only. Updating
+# the entire Homebrew installation is an explicit advanced action.
+set_update_policy() {
+ local selection="$1"
+ export TUTOR_UPDATE_TOOLS=0 TUTOR_UPDATE_MODELS=1
+ if [[ "$selection" == advanced ]]; then
+  TUTOR_UPDATE_MODELS=0
+  local choices="${2:-}"
+  [[ "$choices" != *Homebrew* ]] || TUTOR_UPDATE_TOOLS=1
+  [[ "$choices" != *GGUF* ]] || TUTOR_UPDATE_MODELS=1
+ fi
+}
+
+refresh_homebrew_if_requested() {
+ if [[ "${TUTOR_UPDATE_TOOLS:-0}" == 1 && -x "$BREW" ]]; then
+  progress 1 "$(tr_msg 'Проверка обновлений Homebrew' 'Checking Homebrew updates')"
+  brew_cmd update || tr_msg 'Не удалось обновить индекс Homebrew; используются локальные сведения.' 'Could not update Homebrew index; using local metadata.'
+ else
+  tr_msg 'Обновление Homebrew пропущено: используются установленные зависимости.' 'Homebrew refresh skipped: keeping installed dependencies.'
+ fi
+}
 
 BREW=/opt/homebrew/bin/brew
 PY=/opt/homebrew/opt/python@3.12/bin/python3.12

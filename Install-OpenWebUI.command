@@ -55,8 +55,8 @@ else
 fi
 for app in $CASKS; do [[ "$app" == thonny || "$app" == visual-studio-code ]] || exit 1; done
 progress 1 "$(tr_msg 'Проверка установленных компонентов' 'Checking installed components')"
-export TUTOR_UPDATE_TOOLS=1 TUTOR_UPDATE_MODELS=1
-if [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
+set_update_policy ordinary
+if [[ "${TUTOR_ADVANCED:-0}" == 1 ]] && [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
  installed_app=""
  if [[ -f '/Applications/ИИ-репетитор.app/Contents/Info.plist' ]]; then
   installed_app=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' '/Applications/ИИ-репетитор.app/Contents/Info.plist' 2>/dev/null || true)
@@ -75,17 +75,11 @@ if [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
  fi
  printf '%s\n' "$inventory"
  if [[ -n "${TUTOR_PROGRESS_DIR:-}" ]]; then printf '%s\n' "$inventory" > "$TUTOR_PROGRESS_DIR/inventory.tmp"; mv -f "$TUTOR_PROGRESS_DIR/inventory.tmp" "$TUTOR_PROGRESS_DIR/inventory"; fi
- if [[ "${TUTOR_ADVANCED:-0}" == 1 ]]; then
-  TUTOR_UPDATE_TOOLS=0; TUTOR_UPDATE_MODELS=0
-  choices=$(gui_dialog -e 'on run argv' -e 'set p to choose from list {"Homebrew / IDE", "GGUF (Qwen + Guard)"} with title "StudyTutor" with prompt (item 1 of argv) with multiple selections allowed and empty selection allowed' -e 'if p is false then error number -128' -e 'return p as text' -e 'end run' "$inventory"$'\n\n'"$(tr_msg 'Без выбора сохраняются установленные версии. Отметьте компоненты для обновления.' 'Leave empty to retain installed versions. Select components to update.')") || exit 130
-  [[ "$choices" != *Homebrew* ]] || TUTOR_UPDATE_TOOLS=1
-  [[ "$choices" != *GGUF* ]] || TUTOR_UPDATE_MODELS=1
- fi
+ choices=$(gui_dialog -e 'on run argv' -e 'set p to choose from list {"Homebrew / IDE", "GGUF (Qwen + Guard)"} with title "StudyTutor" with prompt (item 1 of argv) with multiple selections allowed and empty selection allowed' -e 'if p is false then error number -128' -e 'return p as text' -e 'end run' "$inventory"$'\n\n'"$(tr_msg 'Без выбора сохраняются установленные версии. Отметьте компоненты для обновления.' 'Leave empty to retain installed versions. Select components to update.')") || exit 130
+ set_update_policy advanced "$choices"
 fi
-if [[ "$TUTOR_UPDATE_TOOLS" == 1 && -x "$BREW" ]]; then
- progress 1 "$(tr_msg 'Проверка обновлений Homebrew' 'Checking Homebrew updates')"
- brew_cmd update || tr_msg 'Не удалось обновить индекс Homebrew; используются локальные сведения.' 'Could not update Homebrew index; using local metadata.'
-fi
+refresh_homebrew_if_requested
+progress 1 "$(tr_msg 'Проверка локальных компонентов и моделей' 'Checking local components and models')"
 backend=0; webui=0; main=0; guard=0; embedding=0; ide=0
 backend_ready || backend=1
 webui_ready || webui=1
@@ -194,7 +188,7 @@ progress 4 "$(tr_msg 'Загрузка модели поиска по докум
 # Check the actual service working directory before importing transformers.
 run_service_in "$WEBUSER" "$DATA" "$VENV/bin/python" -c 'import os; from pathlib import Path; print("Service cwd:", os.getcwd()); Path("src").resolve(); assert os.access(".", os.W_OK)'
 for helper in embedding_model.py speech_model.py component_registry.py components.json download_model.py; do sudo /usr/bin/install -o root -g wheel -m 644 "$helper" "$BASE/$helper"; done
-if [[ "${TUTOR_ADVANCED:-0}" == 1 ]] && embedding_ready; then
+if (( embedding == 0 )); then
  tr_msg "Модель поиска уже установлена; пропускаем загрузку." "Document model already installed; skipping download."
 else
  if ! run_service_in "$WEBUSER" "$DATA" /usr/bin/env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_DISABLE_TELEMETRY=1 "$VENV/bin/python" "$BASE/embedding_model.py"; then
