@@ -96,6 +96,16 @@ class TutorTests(unittest.TestCase):
             self.assertEqual(run.call_count,2)
             self.assertTrue(command.call_args.kwargs["compatibility"])
 
+    def test_guard_output_format_stays_fail_closed(self):
+        import io
+        from contextlib import redirect_stderr
+        for result in ("Safety: Safe\nCategories: PII","Safety: Safe\nCategories: None\nSafety: Unsafe","not a classification"):
+            buffer=io.StringIO()
+            with patch("tutor.run_model",return_value=result),redirect_stderr(buffer):
+                self.assertFalse(tutor.guard_safe("private question"))
+            self.assertIn("Moderation blocked:",buffer.getvalue())
+            self.assertNotIn("private question",buffer.getvalue())
+
     def test_guard_classification_template(self):
         prompt=tutor.guard_prompt("Привет")
         self.assertIn("<BEGIN SAFETY POLICY>",prompt)

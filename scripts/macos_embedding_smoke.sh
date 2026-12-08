@@ -42,9 +42,26 @@ import json,secrets,sys
 from pathlib import Path
 Path(sys.argv[1]).write_text(json.dumps({"WEBUI_ADMIN_EMAIL":"parent@example.invalid","WEBUI_ADMIN_PASSWORD":secrets.token_urlsafe(24)}))
 PY
+# Real locked runtime and models, not a mock gateway: exercise the same
+# authenticated Open WebUI HTTP endpoint used by the application.
+"$WORK/venv/bin/python" - "$WORK" <<'PY'
+import sys,tarfile
+from pathlib import Path
+from download_model import download_locked
+work=Path(sys.argv[1])/"chat"
+work.mkdir()
+for name in ("llama-macos-arm64.tar.gz","qwen-2B.gguf","guard.gguf"):
+    download_locked(name,work/name)
+with tarfile.open(work/"llama-macos-arm64.tar.gz") as archive:
+    archive.extractall(work,filter="data")
+binary=next(work.rglob("llama-completion"))
+(work/"runtime-path").write_text(str(binary.parent))
+PY
+TUTOR_PRIVATE="$WORK/chat" TUTOR_LLAMA_BIN="$(cat "$WORK/chat/runtime-path")" TUTOR_MODEL_FILE=qwen-2B.gguf TUTOR_GPU=0 TUTOR_CI_DIAGNOSTICS=1 "$WORK/venv/bin/python" gateway.py > "$WORK/gateway.log" 2>&1 &
+GATEWAY_PID=$!
 "$WORK/webui-venv/bin/python" "$WORK/webui_start.py" > "$WORK/webui.log" 2>&1 &
 SERVER_PID=$!
-trap 'kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+trap 'rc=$?; if [[ $rc != 0 ]]; then tail -n 100 "$WORK/gateway.log" "$WORK/webui.log" || true; fi; kill "$SERVER_PID" "$GATEWAY_PID" 2>/dev/null || true; wait "$SERVER_PID" "$GATEWAY_PID" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 for i in {1..120}; do
  if /usr/bin/curl -fsS --max-time 2 http://127.0.0.1:8080/health >/dev/null 2>&1; then
   echo "Open WebUI health endpoint verified on macOS"
@@ -61,6 +78,14 @@ response.raise_for_status()
 text=response.json()["text"]
 print("WebUI audio endpoint:",text)
 assert "test" in text.lower(), "Audio endpoint did not recognize the test recording"
+headers={"Authorization":"Bearer "+login.json()["token"]}
+question="Объясни ученику 6 класса, как складывать дроби с разными знаменателями."
+chat=requests.post(base+"/api/chat/completions",headers=headers,json={"model":"studytutor","messages":[{"role":"user","content":question}],"stream":False,"max_tokens":256},timeout=1500)
+chat.raise_for_status()
+answer=chat.json()["choices"][0]["message"]["content"]
+print("Authenticated WebUI math chat:",answer,flush=True)
+assert "Не могу показать этот ответ" not in answer, "WebUI refused a benign school question"
+assert "знаменател" in answer.lower() and any(word in answer.lower() for word in ("общ","нок","одинаков")), "Expected explanation of fractions missing"
 PY
   exit 0
  fi

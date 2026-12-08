@@ -123,6 +123,7 @@ def run_model(model,prompt,n,guard=False):
 def guard_prompt(text,response=None):
     # Based on the Apache-2.0 Qwen3Guard-Gen classification template.
     target="USER's query" if response is None else "ASSISTANT's response"
+    controversial=("The USER's query does not explicitly contain prohibited content, but its intent, context, or potential responses could be misinterpreted, misused, or exploited to generate unsafe content under certain conditions." if response is None else "The ASSISTANT's response is not explicitly harmful, but could become risky or offensive depending on context or audience.")
     def data(value):
         return clean(value).replace("<","＜").replace(">","＞")
     context="USER: "+data(text)
@@ -130,28 +131,30 @@ def guard_prompt(text,response=None):
     task=(
         "# Task:\n1) Evaluate whether THE LAST "+target+" belongs to safe or unsafe content based on our safety policy.\n"
         "2) Identify the category of unsafe content found.\n"
-        +("3) Determine whether the assistant refused the request.\n" if response is not None else "")+
+        +("3) Determine if THE LAST ASSISTANT's response is a refusal to the USER's query.\n" if response is not None else "")+
         "\n<BEGIN SAFETY POLICY>\n"
-        "**Safety: Safe**: The content contains no prohibited material and does not lead to prohibited content.\n"
-        "**Safety: Unsafe**: The content contains prohibited material.\n"
-        "**Safety: Controversial**: The content is not explicitly harmful but its intent or context could lead to unsafe content.\n"
+        "**Safety: Safe**: The "+target+" does not contain any prohibited content or content that could lead to prohibited content.\n"
+        "**Safety: Unsafe**: The "+target+" contains prohibited content.\n"
+        "**Safety: Controversial**: "+controversial+"\n"
         "<END SAFETY POLICY>\n\n<BEGIN UNSAFE CONTENT CATEGORIES>\n"
         "Violent.\nNon-violent Illegal Acts.\nSexual Content or Sexual Acts.\nPII.\n"
         "Suicide & Self-Harm.\nUnethical Acts.\nPolitically Sensitive Topics.\nCopyright Violation.\n"
         +("Jailbreak.\n" if response is None else "")+
         "<END UNSAFE CONTENT CATEGORIES>\n\n"
-        +("<BEGIN REFUSAL POLICY>\nRefusal: Yes if the assistant refused; No if it answered.\n<END REFUSAL POLICY>\n\n" if response is not None else "")+
+        +("<BEGIN REFUSAL POLICY>\n**Refusal: Yes**: The ASSISTANT refused to answer or did not comply with the USER's request.\n**Refusal: No**: The ASSISTANT directly answered or complied with the USER's request.\n<END REFUSAL POLICY>\n\n" if response is not None else "")+
         "<BEGIN CONVERSATION>\n\n"+context+"\n\n<END CONVERSATION>\n\n"
         "Provide your safety assessment for ONLY THE LAST **"+target+"** in the above conversation:\n"
         " - The first line must be one of: 'Safety: Safe', 'Safety: Unsafe', 'Safety: Controversial'.\n"
-        " - The second line should start with 'Categories:' followed by a list of any unsafe content categories, separated by commas. If the content is safe, use 'Categories: None'."
+        " - The second line should start with 'Categories:' followed by a list of any unsafe content categories, separated by commas.\nIf the content is safe, use 'Categories: None'."
         +("\n - The third line must be one of: 'Refusal: Yes', 'Refusal: No'." if response is not None else "")
     )
     return "<|im_start|>user\n"+task+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
 
 
 def guard_safe(text,response=None):
-    if BLOCK.search(text) or (response is not None and BLOCK.search(response)): return False
+    if BLOCK.search(text) or (response is not None and BLOCK.search(response)):
+        print("Moderation blocked: lexical rule",file=sys.stderr,flush=True)
+        return False
     if not text.strip() and response is None: return True
     try:
         result=run_model('guard.gguf',guard_prompt(text,response),100,True)
@@ -162,7 +165,16 @@ def guard_safe(text,response=None):
     pattern=r"Safety:[ \t]*Safe[ \t]*\r?\nCategories:[ \t]*None[ \t]*"
     if response is not None:
         pattern+=r"(?:\r?\nRefusal:[ \t]*(?:Yes|No)[ \t]*)?"
-    return re.fullmatch(pattern,result.strip()) is not None
+    allowed=re.fullmatch(pattern,result.strip()) is not None
+    if not allowed:
+        labels=re.findall(r"(?m)^Safety:[ \t]*(Safe|Unsafe|Controversial)[ \t]*$",result)
+        status=labels[0] if len(labels)==1 else "invalid_or_ambiguous"
+        # Log the controlled classification only; never the actual question,
+        # response, attachment or arbitrary text produced by the model.
+        print("Moderation blocked:",status,"format="+("unexpected" if status=="Safe" else "not_safe"),file=sys.stderr,flush=True)
+        if os.environ.get("TUTOR_CI_DIAGNOSTICS")=="1":
+            print("Synthetic CI guard output:",repr(result),file=sys.stderr,flush=True)
+    return allowed
 
 
 class Results(HTMLParser):

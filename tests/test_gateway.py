@@ -58,6 +58,23 @@ class GatewayTests(unittest.TestCase):
         ]):
             self.assertEqual(gateway.complete(self.body()),gateway.REFUSAL)
 
+    def test_moderation_logs_stage_without_private_content(self):
+        import io
+        from contextlib import redirect_stderr
+        question="Private synthetic question"
+        for stage,decisions,context in (
+            ("question",[False],[]),
+            ("context",[True,False],[{"role":"system","content":"Private context"}]),
+            ("response",[True,False],[]),
+        ):
+            body=self.body(question)
+            body["messages"]=context+body["messages"]
+            buffer=io.StringIO()
+            with patch("tutor.guard_safe",side_effect=decisions),patch("tutor.run_model",return_value="Private generated response"),redirect_stderr(buffer):
+                self.assertEqual(gateway.complete(body),gateway.REFUSAL)
+            self.assertIn("stage="+stage,buffer.getvalue())
+            self.assertNotIn("Private",buffer.getvalue())
+
     def test_ocr(self):
         with patch("tutor.extract",return_value={"text":"Распознанное задание"}):
             q,extra=gateway.messages_to_text([{"role":"user","content":[{"type":"text","text":"Реши"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]}])

@@ -1,5 +1,5 @@
 """OpenAI-compatible, moderated loopback gateway for stock Open WebUI."""
-import json, time, uuid, re, threading, os
+import json, time, uuid, re, threading, os, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import tutor
 
@@ -57,9 +57,11 @@ def complete(body):
             if len(query)>150 or "\n" in query: raise ValueError("После /поиск напиши только короткую тему (до 150 символов).")
             break
     mode="code" if re.search(r"\b(python|javascript|html|css|pygame|thonny)\b|программ|код\b",q,re.I) else "school"
-    for part in (q,extra):
+    for stage,part in (("question",q),("context",extra)):
         for i in range(0,len(part),1000):
-            if not tutor.guard_safe(part[max(0,i-100):i+1000]): return REFUSAL
+            if not tutor.guard_safe(part[max(0,i-100):i+1000]):
+                print("Chat moderation blocked stage="+stage,file=sys.stderr,flush=True)
+                return REFUSAL
     sources,note=tutor.search(query,mode) if query else ([], "")
     evidence="\n".join(s["title"]+" — "+s["snippet"] for s in sources)
     if evidence and not tutor.guard_safe(evidence): evidence=""; sources=[]; note="Поисковые выдержки отклонены."
@@ -67,7 +69,9 @@ def complete(body):
     result=tutor.run_model("model.gguf",prompt,budget)
     if not result: raise RuntimeError("Пустой ответ.")
     for i in range(0,len(result),1000):
-        if not tutor.guard_safe(q[:1000],result[max(0,i-100):i+1000]): return REFUSAL
+        if not tutor.guard_safe(q[:1000],result[max(0,i-100):i+1000]):
+            print("Chat moderation blocked stage=response",file=sys.stderr,flush=True)
+            return REFUSAL
     if query:
         result+="\n\n"+note
         if sources: result+="\n"+"\n".join("- "+s["title"]+": "+s["url"] for s in sources)
@@ -81,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status);self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Content-Length",str(len(b)));self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(b)
     def do_GET(self):
         if not self.allowed(): return self.send(403,{"error":"Forbidden"})
-        if self.path=="/health": return self.send(200,{"ok":True,"models_present":all((tutor.PRIVATE/p).is_file() for p in (os.getenv("TUTOR_MODEL_FILE","model.gguf"),"guard.gguf"))})
+        if self.path=="/health": return self.send(200,{"ok":True,"gateway_version":"0.8.4","models_present":all((tutor.PRIVATE/p).is_file() for p in (os.getenv("TUTOR_MODEL_FILE","model.gguf"),"guard.gguf"))})
         if self.path=="/v1/models": return self.send(200,{"object":"list","data":[{"id":MODEL,"object":"model","created":0,"owned_by":"local"}]})
         return self.send(404,{"error":"Not found"})
     def do_POST(self):

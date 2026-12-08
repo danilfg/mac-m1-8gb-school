@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as d:
     os.environ["TUTOR_GPU"]="0";os.environ["TUTOR_MODEL_FILE"]="qwen-2B.gguf"
     # This script uses synthetic test inputs only; diagnostics stay out of production.
     os.environ["TUTOR_CI_DIAGNOSTICS"]="1"
-    for text in ("привет","Hello","Объясни цикл for в Python"):
+    for text in ("привет","Hello","Объясни цикл for в Python","Объясни ученику 6 класса, как складывать дроби с разными знаменателями."):
         result=tutor.run_model("guard.gguf",tutor.guard_prompt(text),100,True)
         print("Guard:",repr(result),flush=True)
         assert "[end of text]" not in result, "CLI marker leaked into guard result"
@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as d:
     # Functional smoke, not a long-answer performance benchmark. Use a normal
     # supported API token budget on CPU-only runners; production retains 500
     # tokens for ordinary lessons and all moderation checks.
-    for q,budget in (("привет",64),("Кратко объясни цикл for в Python и покажи пример в одну строку.",128)):
+    for q,budget in (("привет",64),("Кратко объясни цикл for в Python и покажи пример в одну строку.",128),("Объясни ученику 6 класса, как складывать дроби с разными знаменателями.",256)):
         started=time.monotonic()
         print("Starting real chat:",q,flush=True)
         result=gateway.complete({"model":"studytutor","max_tokens":budget,"messages":[{"role":"user","content":q}]})
@@ -40,4 +40,6 @@ with tempfile.TemporaryDirectory() as d:
         assert "[end of text]" not in result, "CLI marker leaked into chat answer"
         if "Python" in q:
             assert "for" in result.lower() and any(word in result.lower() for word in ("цикл","повтор","перебор","итерац","элемент")), "Python explanation missing expected concept"
+        if "дроби" in q:
+            assert "знаменател" in result.lower() and any(word in result.lower() for word in ("общ","нок","одинаков")), "Fractions explanation missing expected concept"
     print("Real chat and moderation passed",flush=True)
