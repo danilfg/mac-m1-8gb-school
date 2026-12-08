@@ -146,8 +146,45 @@ def register(root,python,log):
     # Scheduled tasks run with restricted LocalService, not SYSTEM or an admin.
     for name,script in zip(TASKS,("gateway.py","webui_start.py")):
         argument='-u "'+str(root/"windows_service.py")+'" '+script
-        code="$ErrorActionPreference='Stop'; $a=New-ScheduledTaskAction -Execute "+quote(python)+" -Argument "+quote(argument)+" -WorkingDirectory "+quote(root)+"; $account=([System.Security.Principal.SecurityIdentifier]'S-1-5-19').Translate([System.Security.Principal.NTAccount]).Value; $p=New-ScheduledTaskPrincipal -UserId $account -LogonType ServiceAccount -RunLevel Limited; $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; $t=New-ScheduledTaskTrigger -AtStartup; Register-ScheduledTask -TaskName "+quote(name)+" -Action $a -Principal $p -Settings $s -Trigger $t -Force | Out-Null; Start-ScheduledTask -TaskName "+quote(name)
+        code="$ErrorActionPreference='Stop'; $a=New-ScheduledTaskAction -Execute "+quote(python)+" -Argument "+quote(argument)+" -WorkingDirectory "+quote(root)+"; $account=([System.Security.Principal.SecurityIdentifier]'S-1-5-19').Translate([System.Security.Principal.NTAccount]).Value; $p=New-ScheduledTaskPrincipal -UserId $account -LogonType ServiceAccount -RunLevel Limited; $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName "+quote(name)+" -Action $a -Principal $p -Settings $s -Force | Out-Null; Start-ScheduledTask -TaskName "+quote(name)
         ps(code,log)
+        # Builtin Users may read/run/end only these two fixed LocalService
+        # tasks, never replace their actions, principal or security descriptor.
+        ps("$ErrorActionPreference='Stop'; $s=New-Object -ComObject 'Schedule.Service'; $s.Connect(); $t=$s.GetFolder('\\').GetTask("+quote(name)+"); $d=$t.GetSecurityDescriptor(4); if($d -notmatch '\\(A;;GRGX;;;BU\\)'){$t.SetSecurityDescriptor($d+'(A;;GRGX;;;BU)',0)}",log)
+
+
+def session_command(action):
+    if action not in ("start","stop","status"):raise ValueError("Invalid service action")
+    names="@("+",".join(quote(n) for n in TASKS)+")"
+    script="$ErrorActionPreference='Stop'; $s=New-Object -ComObject 'Schedule.Service'; $s.Connect(); $f=$s.GetFolder('\\'); $names="+names+"; "
+    if action=="start":
+        script+="foreach($name in $names){$t=$f.GetTask($name); if($t.State -ne 4 -and $t.State -ne 2){$null=$t.Run($null)}}"
+    elif action=="stop":
+        script+="[array]::Reverse($names); foreach($name in $names){$t=$f.GetTask($name); if($t.State -eq 4 -or $t.State -eq 2){$t.Stop(0)}}"
+    else:
+        script+="$states=@(foreach($name in $names){$f.GetTask($name).State}); if(($states | Where-Object {$_ -eq 4}).Count -eq 2){'running'} elseif(($states | Where-Object {$_ -eq 4 -or $_ -eq 2}).Count -eq 0){'stopped'} else{'partial'}"
+    import base64
+    encoded=base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    p=subprocess.run(["powershell.exe","-NoProfile","-NonInteractive","-EncodedCommand",encoded],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",creationflags=CREATE_NO_WINDOW,timeout=45)
+    if p.returncode:raise RuntimeError("Service control failed: "+p.stdout.strip()[-1000:])
+    return p.stdout.strip()
+
+
+def session_start():
+    session_command("start")
+    wait("http://127.0.0.1:8765/health",180)
+    wait(URL+"health",180)
+
+
+def session_stop():
+    session_command("stop")
+    for _ in range(30):
+        if session_command("status")=="stopped" and not healthy():
+            try:request("http://127.0.0.1:8765/health",timeout=1)
+            except Exception:return
+        time.sleep(1)
+    raise RuntimeError("StudyTutor services did not stop completely")
+
 
 def wait(url,seconds=300):
     deadline=time.monotonic()+seconds
@@ -271,21 +308,28 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     if smoke:
         registry=request("http://127.0.0.1:8765/v1/models")
         if not any(item.get("id")=="studytutor" for item in registry.get("data",[])):raise RuntimeError("Gateway model missing")
-        stop(log)
+        session_stop()
+        assert session_command("status")=="stopped"
+        session_start()
+        assert session_command("status")=="running"
+        session_stop()
         for name in TASKS:ps("Unregister-ScheduledTask -TaskName "+quote(name)+" -Confirm:$false",log,allow=True)
-        log("Native Windows service and admin login smoke test passed (no LLM weights).")
+        log("Native Windows service, admin login, on-demand start/stop smoke test passed (no LLM weights).")
         return
     (root/"installed").write_text("0.8.5",encoding="ascii")
     for filename in (model,"guard.gguf","mmproj-"+profile+".gguf"):
         (private/(filename+".previous")).unlink(missing_ok=True)
     for filename in ("uv.zip","llama.zip","tesseract.exe"):
         (cache/filename).unlink(missing_ok=True)
-    # Public shortcut opens only the moderated UI, no privileged launcher.
+    # Public shortcut runs the unprivileged native chat window, never setup.
     desktop=Path(os.environ.get("PUBLIC",r"C:\Users\Public"))/"Desktop"
-    if desktop.is_dir():(desktop/"StudyTutor.url").write_text("[InternetShortcut]\nURL="+URL+"\n",encoding="ascii")
     if getattr(sys,"frozen",False):
         installed_app=root/"StudyTutor.exe"
         if Path(sys.executable).resolve()!=installed_app.resolve():shutil.copy2(sys.executable,installed_app)
+        if desktop.is_dir():
+            ps("$ErrorActionPreference='Stop'; $s=New-Object -ComObject WScript.Shell; $l=$s.CreateShortcut("+quote(desktop/"StudyTutor.lnk")+"); $l.TargetPath="+quote(installed_app)+"; $l.Arguments='--chat'; $l.WorkingDirectory="+quote(root)+"; $l.Save()",log)
+            (desktop/"StudyTutor.url").unlink(missing_ok=True)
+    session_stop()
     for chosen,name,package,link in [(extras[0],"Thonny","AivarAnnamaa.Thonny","https://thonny.org/"),(extras[1],"VS Code","Microsoft.VisualStudioCode","https://code.visualstudio.com/")]:
         if not chosen:continue
         winget=shutil.which("winget")

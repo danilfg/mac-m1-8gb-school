@@ -157,8 +157,9 @@ class Wizard:
         else:self.root.destroy()
 
     def open_chat(self):
-        if healthy():webbrowser.open(URL)
-        else:messagebox.showwarning("StudyTutor",self.t("Службы недоступны. Запустите установку или восстановление.","Services unavailable. Run installation or repair."))
+        if (windows_native.ROOT/"StudyTutor.exe").is_file():
+            subprocess.Popen([str(windows_native.ROOT/"StudyTutor.exe"),"--chat"])
+        else:messagebox.showwarning("StudyTutor",self.t("Сначала установите приложение.","Install the application first."))
 
     def append(self,line):
         self.log.configure(state="normal");self.log.insert("end",line+"\n");self.log.see("end");self.log.configure(state="disabled")
@@ -181,7 +182,7 @@ class Wizard:
                     self.progress.stop();self.progress.configure(mode="determinate",value=100 if value else 0)
                     self.progress_label.configure(text=self.t("Готово","Ready") if value else self.t("Установка остановлена. Повторите после проверки сообщения.","Installation stopped. Review the error and retry."))
                     self.busy=False;self.install_btn.configure(state="normal")
-                    if value:webbrowser.open(URL)
+                    if value:messagebox.showinfo("StudyTutor",self.t("Установка завершена. Откройте StudyTutor с рабочего стола.","Installation complete. Open StudyTutor from the desktop."))
         except queue.Empty:pass
         self.root.after(100,self.poll)
 
@@ -229,10 +230,17 @@ if __name__=="__main__":
         resources=(BASE/"tutor.py",BASE/"gateway.py",BASE/"webui_start.py",BASE/"windows_service.py",BASE/"speech_model.py")
         for path in resources:
             if not path.is_file(): raise SystemExit("Missing resource: "+str(path))
+        import webview,pystray,windows_desktop
         sys.exit(0)
-    # The public desktop shortcut opens the chat; the native executable is the admin installer.
-    if "--chat" in sys.argv and healthy():
-        webbrowser.open(URL);sys.exit(0)
+    # A normal user opens the native WebView2 window without elevation.
+    if "--chat" in sys.argv:
+        try:
+            from windows_desktop import open_desktop
+            open_desktop()
+        except Exception as exc:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None,"StudyTutor: "+str(exc)+"\nWebView2 runtime is required.", "StudyTutor",0x10)
+        sys.exit(0)
     if "--from-update" in sys.argv and getattr(sys,"frozen",False):
         source=Path(sys.executable)
         if source.parent.name.startswith("StudyTutor-update-") and source.name.startswith("StudyTutor-v"):

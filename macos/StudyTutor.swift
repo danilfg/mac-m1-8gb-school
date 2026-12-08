@@ -462,6 +462,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func openDesktop() {
+        if let desktop=desktop {desktop.showChat();return}
         let path="/Library/Application Support/StudyTutor/language"
         let saved=(try? String(contentsOfFile:path,encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) ?? language
         window?.orderOut(nil)
@@ -481,7 +482,11 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if running { return .terminateCancel }
         if let desktop=desktop, !desktop.allowQuit { desktop.quit(); return .terminateCancel }
-        if installSucceeded && desktop == nil { openDesktop(); desktop?.quit(); return .terminateCancel }
+        if installSucceeded && desktop == nil {
+            if DesktopSession.command(["stop"]).0 { installSucceeded=false; return .terminateNow }
+            let alert=NSAlert(); alert.messageText=t("Не удалось остановить службы","Could not stop services"); alert.runModal()
+            return .terminateCancel
+        }
         return .terminateNow
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

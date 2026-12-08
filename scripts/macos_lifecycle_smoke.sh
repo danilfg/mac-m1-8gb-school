@@ -16,7 +16,9 @@ cleanup(){
  sudo launchctl bootout system/tech.studytutor.local 2>/dev/null || true
  sudo rm -f "$PLIST"
  sudo rm -rf "$BASE" "$WORK"
- for account in "${created[@]}"; do sudo dscl . -delete "/Users/$account" || true; done
+ for account in _studytutor _studywebui; do
+  if /usr/bin/id "$account" >/dev/null 2>&1; then sudo dscl . -delete "/Users/$account" || true; fi
+ done
 }
 trap cleanup EXIT
 for account in _studytutor _studywebui; do
