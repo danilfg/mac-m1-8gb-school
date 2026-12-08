@@ -14,6 +14,17 @@ CONFIGS = ["1_Pooling/config.json", "config.json", "config_sentence_transformers
            "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "unigram.json"]
 
 
+def local_model_path(hf_home):
+    """Use only the pinned local SentenceTransformer files, not a Hub repo lookup."""
+    item=component("minilm.safetensors")
+    snapshot=Path(hf_home)/"hub"/("models--"+MODEL.replace("/","--"))/"snapshots"/item["revision"]
+    required=CONFIGS+["model.safetensors"]
+    missing=[name for name in required if not (snapshot/name).is_file()]
+    if missing:
+        raise FileNotFoundError("Local MiniLM files missing: "+", ".join(missing))
+    return snapshot.resolve()
+
+
 def digest(path):
     with path.open("rb") as file:
         return hashlib.file_digest(file,"sha256").hexdigest()
@@ -40,15 +51,18 @@ def install():
     from sentence_transformers import SentenceTransformer
     from huggingface_hub import snapshot_download
     from huggingface_hub.constants import HF_HUB_CACHE
+    item=component("minilm.safetensors")
+    revision=item["revision"]
+    cache=Path(HF_HUB_CACHE)/("models--"+MODEL.replace("/","--"))
     try:
-        validate(SentenceTransformer(MODEL, device="cpu", local_files_only=True))
+        snapshot=local_model_path(Path(HF_HUB_CACHE).parent)
+        if digest(snapshot/"model.safetensors")!=item["sha256"]:
+            raise RuntimeError("Embedding checksum mismatch")
+        validate(SentenceTransformer(str(snapshot), device="cpu", local_files_only=True))
         print("Document model already installed and verified", flush=True)
         return
     except Exception as exc:
         print(f"Local document model needs repair: {type(exc).__name__}: {exc}", flush=True)
-    item = component("minilm.safetensors")
-    revision = item["revision"]
-    cache = Path(HF_HUB_CACHE) / ("models--" + MODEL.replace("/", "--"))
     incoming = cache / "studytutor-download"
     incoming.mkdir(parents=True,exist_ok=True)
     candidate = incoming / "minilm.safetensors"
@@ -86,7 +100,7 @@ def install():
     with os.fdopen(fd,"w",encoding="ascii") as file:
         file.write(revision)
     os.replace(temp,refs/"main")
-    validate(SentenceTransformer(MODEL,device="cpu",local_files_only=True))
+    validate(SentenceTransformer(str(local_model_path(Path(HF_HUB_CACHE).parent)),device="cpu",local_files_only=True))
     print("Document model ready",flush=True)
 
 

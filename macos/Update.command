@@ -7,7 +7,7 @@ WORK=$(mktemp -d)
 chmod 700 "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1
-ARCHIVE=$("$PY" release_update.py macos "$WORK" 0.8.5)
+ARCHIVE=$("$PY" release_update.py macos "$WORK" 0.8.6)
 if [[ -z "$ARCHIVE" ]]; then
  /usr/bin/open -n -a '/Applications/ИИ-репетитор.app' --args --setup --automatic-update
  exit 0

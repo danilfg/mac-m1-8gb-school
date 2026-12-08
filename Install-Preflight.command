@@ -1,5 +1,5 @@
 #!/bin/bash
-STUDYTUTOR_VERSION=0.8.5
+STUDYTUTOR_VERSION=0.8.6
 WEBUI_VERSION=0.13.5
 # Never ask Homebrew questions on stdin. The native wizard uses SecurityAgent.
 export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
@@ -90,8 +90,11 @@ backend_ready() {
 webui_version() { "$VENV/bin/python" -c 'import importlib.metadata as m; print(m.version("open-webui"))' 2>/dev/null; }
 webui_ready() { [[ -x "$VENV/bin/python" && -x "$VENV/bin/open-webui" ]] && [[ $(webui_version) == "$WEBUI_VERSION" ]]; }
 embedding_ready() {
- [[ -x "$VENV/bin/python" ]] && /usr/bin/id "$WEBUSER" >/dev/null 2>&1 &&
- run_service_in "$WEBUSER" "$DATA" /usr/bin/env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$VENV/bin/python" -c 'from sentence_transformers import SentenceTransformer; SentenceTransformer("sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", device="cpu", local_files_only=True)' >/dev/null 2>&1
+ local revision snapshot
+ [[ -x "$VENV/bin/python" ]] && /usr/bin/id "$WEBUSER" >/dev/null 2>&1 || return 1
+ revision=$("$PY" -c 'from component_registry import component; print(component("minilm.safetensors")["revision"])') || return 1
+ snapshot="$DATA/hf/hub/models--sentence-transformers--paraphrase-multilingual-MiniLM-L12-v2/snapshots/$revision"
+ run_service_in "$WEBUSER" "$DATA" /usr/bin/env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$VENV/bin/python" -c 'import sys; from sentence_transformers import SentenceTransformer; model=SentenceTransformer(sys.argv[1],device="cpu",local_files_only=True); assert model.encode(["test"]).shape==(1,384)' "$snapshot" >/dev/null 2>&1
 }
 additional_gib() {
  local profile="$1" backend="$2" webui="$3" main="$4" guard="$5" embedding="$6" ide="$7" need

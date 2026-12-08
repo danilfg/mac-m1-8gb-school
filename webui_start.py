@@ -1,6 +1,7 @@
 """Start original Open WebUI with conservative local-only defaults."""
 import os, json, secrets, sys
 from pathlib import Path
+from embedding_model import local_model_path
 base=Path(__file__).resolve().parent
 data=base/"webui-data"
 language=(base/"language").read_text().strip() if (base/"language").exists() else "ru"
@@ -17,7 +18,7 @@ settings={
  "AUDIO_STT_ENGINE":"","WHISPER_MODEL":str(data/"whisper-tiny"),"WHISPER_MODEL_DIR":str(data/"whisper-cache"),
  "WHISPER_COMPUTE_TYPE":"int8","WHISPER_MULTILINGUAL":"True","WHISPER_MODEL_AUTO_UPDATE":"False","BYPASS_PYDUB_PREPROCESSING":"True","AUDIO_TTS_ENGINE":"",
  "ENABLE_TITLE_GENERATION":"False","ENABLE_TAGS_GENERATION":"False","ENABLE_FOLLOW_UP_GENERATION":"False","ENABLE_SEARCH_QUERY_GENERATION":"False","ENABLE_RETRIEVAL_QUERY_GENERATION":"False",
- "RAG_EMBEDDING_ENGINE":"","RAG_EMBEDDING_MODEL":"sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2","RAG_EMBEDDING_MODEL_AUTO_UPDATE":"False",
+ "RAG_EMBEDDING_ENGINE":"","RAG_EMBEDDING_MODEL":str(local_model_path(data/"hf")),"RAG_EMBEDDING_MODEL_AUTO_UPDATE":"False",
  "RAG_TOP_K":"2","CHUNK_SIZE":"450","CHUNK_OVERLAP":"50","RAG_FULL_TEXT_THRESHOLD":"0","RAG_SYSTEM_CONTEXT":"True",
  "USER_PERMISSIONS_WORKSPACE_MODELS_ACCESS":"False","USER_PERMISSIONS_WORKSPACE_TOOLS_ACCESS":"False","USER_PERMISSIONS_WORKSPACE_PROMPTS_ACCESS":"False",
  "USER_PERMISSIONS_WORKSPACE_KNOWLEDGE_ACCESS":"True","USER_PERMISSIONS_CHAT_FILE_UPLOAD":"True",
