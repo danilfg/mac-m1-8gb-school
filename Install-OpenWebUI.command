@@ -103,6 +103,9 @@ if [[ "${TUTOR_CONFIRMED:-0}" != 1 ]]; then
 fi
 tr_msg '[1/5] Шлюз, модели и IDE' '[1/5] Gateway, models and IDEs'
 progress 1 "$(tr_msg 'Шлюз, модели и IDE' 'Gateway, models and IDEs')"
+# Stop the old controller during installation so a concurrent desktop action
+# cannot restart services while their executable files are being replaced.
+sudo launchctl bootout system/tech.studytutor.control 2>/dev/null || true
 TUTOR_EDITION=openwebui TUTOR_PROFILE="$PROFILE" TUTOR_APPS="$CASKS" /bin/bash Install-Backend.command
 tr_msg '[2/5] Python 3.12 и зависимости Open WebUI' '[2/5] Python 3.12 and Open WebUI dependencies'
 progress 2 "$(tr_msg 'Python и зависимости Open WebUI' 'Python and Open WebUI dependencies')"
@@ -219,7 +222,7 @@ cat > "$TMP/webui.plist" <<EOF
 <key>ProgramArguments</key><array><string>$VENV/bin/python</string><string>$BASE/webui_start.py</string></array>
 <key>UserName</key><string>$WEBUSER</string>
 <key>WorkingDirectory</key><string>$DATA</string>
-<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>20</integer>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>AbandonProcessGroup</key><false/><key>ThrottleInterval</key><integer>20</integer>
 <key>StandardOutPath</key><string>$DATA/webui.stdout.log</string><key>StandardErrorPath</key><string>$DATA/webui.stderr.log</string>
 </dict></plist>
 EOF
@@ -234,6 +237,28 @@ for i in {1..120}; do
   tr_msg 'Open WebUI отвечает. Размер каталога:' 'Open WebUI is ready. Installation directory size:'
   sudo /usr/bin/du -sh "$BASE"
   tr_msg 'Войдите как родитель и проверьте разрешения по README.' 'Sign in as parent and verify permissions using README.'
+  # Worker plists live outside LaunchDaemons, so only the small controller
+  # launches at boot. The jobs already loaded by this installer stay loaded
+  # until the desktop requests a stop.
+  if [[ -x ./studytutor-control && -f ./Control.plist ]]; then
+   progress 5 "$(tr_msg 'Настройка управления службами' 'Configuring service lifecycle')"
+   sudo /usr/bin/install -d -o root -g wheel -m 755 "$BASE/services"
+   for label in tech.studytutor.local tech.studytutor.webui; do
+    sudo /usr/bin/install -o root -g wheel -m 644 "/Library/LaunchDaemons/$label.plist" "$BASE/services/$label.plist"
+   done
+   sudo /usr/bin/install -o root -g wheel -m 755 ./studytutor-control "$BASE/studytutor-control"
+   sudo /usr/bin/install -o root -g wheel -m 644 ./Control.plist /Library/LaunchDaemons/tech.studytutor.control.plist
+   /usr/bin/plutil -lint /Library/LaunchDaemons/tech.studytutor.control.plist
+   sudo launchctl enable system/tech.studytutor.control
+   sudo launchctl bootstrap system /Library/LaunchDaemons/tech.studytutor.control.plist
+   controlled=0
+   for i in {1..15}; do
+    if "$BASE/studytutor-control" status | grep -q '^running '; then controlled=1; break; fi
+    sleep 1
+   done
+   [[ "$controlled" == 1 ]] || { echo 'Service controller unavailable'; exit 1; }
+   sudo /bin/rm -f /Library/LaunchDaemons/tech.studytutor.local.plist /Library/LaunchDaemons/tech.studytutor.webui.plist
+  fi
   install_launcher
   progress 6 "$(tr_msg 'Установка завершена' 'Installation complete')"
   printf '%s\n' "$STUDYTUTOR_VERSION" > "$TMP/installed"

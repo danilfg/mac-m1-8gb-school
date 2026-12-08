@@ -62,6 +62,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var installSucceeded = false
     var demo = false
     var screenshotFolder: String? = nil
+    var desktop: DesktopSession?
 
     func t(_ ru: String, _ en: String) -> String { language == "en" ? en : ru }
 
@@ -73,50 +74,9 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.8.4" {
-            let check = Process()
-            check.executableURL = URL(fileURLWithPath: "/usr/bin/dsmemberutil")
-            check.arguments = ["checkmembership", "-U", NSUserName(), "-G", "admin"]
-            let pipe = Pipe(); check.standardOutput = pipe; check.standardError = Pipe()
-            var isAdmin = false
-            do {
-                try check.run()
-                check.waitUntilExit()
-                let result = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-                isAdmin = result.contains("is a member")
-            } catch {}
-            if isAdmin {
-                let alert = NSAlert()
-                alert.messageText = "StudyTutor 0.8.4"
-                alert.informativeText = "Открыть учебный чат или проверить обновления? / Open chat or check for updates?"
-                alert.addButton(withTitle: "Открыть чат / Open chat")
-                alert.addButton(withTitle: "Обновить / Update")
-                alert.addButton(withTitle: "Расширенная установка / Advanced")
-                NSApp.activate(ignoringOtherApps: true)
-                let response = alert.runModal()
-                if response == .alertSecondButtonReturn {
-                    if let resource = Bundle.main.resourceURL?.appendingPathComponent("Update.command") {
-                        let updater = Process()
-                        updater.executableURL = URL(fileURLWithPath: "/bin/bash")
-                        updater.arguments = [resource.path]
-                        updater.standardInput = FileHandle.nullDevice
-                        updater.standardOutput = FileHandle.nullDevice
-                        updater.standardError = FileHandle.nullDevice
-                        do { try updater.run() } catch {
-                            let errorAlert = NSAlert(); errorAlert.messageText = "Не удалось запустить обновление / Unable to start update"; errorAlert.runModal()
-                        }
-                    }
-                    NSApp.terminate(nil); return
-                }
-                if response != .alertThirdButtonReturn {
-                    NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8080/")!)
-                    NSApp.terminate(nil); return
-                }
-                advanced.state = .on
-            } else {
-                NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8080/")!)
-                NSApp.terminate(nil); return
-            }
+        if !demo && !args.contains("--setup") && installedVersion == "0.8.5" {
+            openDesktop()
+            return
         }
         let bytes = (try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         freeGiB = demo ? 87 : Int(bytes / 1073741824)
@@ -167,7 +127,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.8.4 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.8.5 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -461,7 +421,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progressAction.isEnabled = true
             if rc != 0 {
                 let log = read("install.log") ?? t("Системная авторизация отменена или журнал недоступен.", "Authorization cancelled or log unavailable.")
-                diagnosticText = "StudyTutor 0.8.4 • Stage \(currentStage) • Exit \(rc)\n" + log
+                diagnosticText = "StudyTutor 0.8.5 • Stage \(currentStage) • Exit \(rc)\n" + log
                 // Keep diagnostics locally, never upload them automatically.
                 let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/StudyTutor")
                 do {
@@ -501,13 +461,33 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !downloadBar.isIndeterminate { downloadBar.isIndeterminate = true; downloadBar.startAnimation(nil) }
     }
 
+    func openDesktop() {
+        let path="/Library/Application Support/StudyTutor/language"
+        let saved=(try? String(contentsOfFile:path,encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) ?? language
+        window?.orderOut(nil)
+        let session=DesktopSession(language:saved)
+        desktop=session
+        session.open()
+    }
     @objc func progressDone() {
-        if installSucceeded { NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8080/")!); NSApp.terminate(nil) }
+        if installSucceeded { openDesktop() }
         else { window.contentView = content; refresh() }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { !running }
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { running ? .terminateCancel : .terminateNow }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if installSucceeded { openDesktop(); return false }
+        return !running
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if running { return .terminateCancel }
+        if let desktop=desktop, !desktop.allowQuit { desktop.quit(); return .terminateCancel }
+        if installSucceeded && desktop == nil { openDesktop(); desktop?.quit(); return .terminateCancel }
+        return .terminateNow
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let desktop=desktop {desktop.showChat();return false}
+        window?.makeKeyAndOrderFront(nil);return true
+    }
 
     func capture(_ folder: String, _ filename: String, view: NSView? = nil) {
         let target = view ?? content!
@@ -520,7 +500,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent(filename))
         } catch { fputs("Screenshot failed: \(error)\n", stderr); exit(2) }
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { desktop == nil && !installSucceeded }
 }
 let app = NSApplication.shared
 let delegate = Wizard()

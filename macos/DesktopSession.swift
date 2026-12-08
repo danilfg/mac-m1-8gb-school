@@ -146,16 +146,18 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
             guard let self=self else{return}
             let (ok,result)=Self.command(["status"])
             let parts=result.split(separator:" ")
-            let busy=Self.health(8765)?["busy"] as? Bool
+            let gateway=Self.health(8765)
+            let busy=gateway?["busy"] as? Bool
+            let ready=gateway?["ok"] as? Bool == true && Self.health(8080)?["status"] as? Bool == true
             DispatchQueue.main.async {
                 self.polling=false
                 guard !self.operation else{return}
                 if ok && parts.count==3 {
-                    self.state=String(parts[0]);self.memory=Int(parts[1]) ?? 0;self.auto=parts[2]=="1"
+                    self.state=String(parts[0])=="running" && !ready ? "partial" : String(parts[0]);self.memory=Int(parts[1]) ?? 0;self.auto=parts[2]=="1"
                 }else{self.state="unknown"}
                 self.refresh()
                 let minutes=max(1,self.prefs.object(forKey:"idleMinutes") as? Int ?? 10)
-                if self.state=="running",self.prefs.bool(forKey:"idleStop"),let since=self.hiddenSince,
+                if self.state=="running",self.prefs.bool(forKey:"background"),self.prefs.bool(forKey:"idleStop"),let since=self.hiddenSince,
                    Date().timeIntervalSince(since)>=Double(minutes*60),busy==false {
                     self.stop(quit:false)
                 }

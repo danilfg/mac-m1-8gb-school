@@ -115,7 +115,7 @@ cat > "$TMP/service.plist" <<EOF
 <key>UserName</key><string>$SVC</string>
 <key>WorkingDirectory</key><string>$BASE</string>
 <key>EnvironmentVariables</key><dict><key>HOME</key><string>$BASE/private</string><key>TUTOR_GPU</key><string>99</string><key>TUTOR_LLAMA_BIN</key><string>$BASE/llama</string><key>TUTOR_LANG</key><string>${TUTOR_LANG:-ru}</string><key>TUTOR_IMAGE_MODE</key><string>${TUTOR_IMAGE_MODE:-hybrid}</string></dict>
-<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>15</integer>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>AbandonProcessGroup</key><false/><key>ThrottleInterval</key><integer>15</integer>
 <key>StandardOutPath</key><string>/dev/null</string><key>StandardErrorPath</key><string>$BASE/private/gateway.stderr.log</string>
 </dict></plist>
 EOF

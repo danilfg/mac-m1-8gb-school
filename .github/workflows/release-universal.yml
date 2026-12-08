@@ -16,6 +16,7 @@ on:
       - scripts/macos_embedding_smoke.sh
       - scripts/macos_service_cwd_smoke.sh
       - scripts/macos_update_policy_smoke.sh
+      - scripts/macos_lifecycle_smoke.sh
       - scripts/vision_smoke.py
       - scripts/chat_smoke.py
       - component_registry.py
@@ -31,7 +32,7 @@ on:
 permissions:
   contents: read
 env:
-  RELEASE_VERSION: '0.8.4'
+  RELEASE_VERSION: '0.8.5'
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
 concurrency:
@@ -75,6 +76,7 @@ jobs:
           python3 -m unittest discover -s tests -v
           for script in Install*.command; do bash -n "$script"; done
           bash scripts/macos_update_policy_smoke.sh
+          bash scripts/macos_lifecycle_smoke.sh
       - name: Build native ARM64 application
         run: bash macos/build.sh
       - name: Capture actual native installer and progress window
