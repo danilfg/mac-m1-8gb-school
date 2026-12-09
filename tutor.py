@@ -1,5 +1,5 @@
 """StudyTutor: local HTTP gateway. No code execution or raw model endpoint."""
-import base64, json, os, re, subprocess, tempfile, threading, urllib.parse, urllib.request, sys
+import base64, json, os, re, subprocess, tempfile, threading, urllib.parse, urllib.request, sys, time
 from pathlib import Path
 import image_analysis
 import school_answers
@@ -25,6 +25,15 @@ def turn(role,text):
 class GuardUnavailable(RuntimeError):
     pass
 
+class GenerationCancelled(RuntimeError):
+    pass
+
+REQUEST_LOCAL=threading.local()
+
+def check_cancelled():
+    event=getattr(REQUEST_LOCAL,"cancel",None)
+    if event is not None and event.is_set():raise GenerationCancelled("Generation cancelled")
+
 
 def llama_bin():
     return Path(os.environ.get("TUTOR_LLAMA_BIN",str(BIN)))
@@ -41,7 +50,7 @@ def is_greeting(question):
 def generation_budget(question,requested=None,has_context=False):
     if requested is not None and (type(requested) is not int or requested<1):
         raise ValueError("max_tokens must be a positive integer")
-    limit=500 if requested is None else min(500,requested)
+    limit=(768 if re.search(r"подробн|detailed|in detail",question,re.I) else 500) if requested is None else min(1024,requested)
     if is_greeting(question) and not has_context:
         return min(limit,64)
     return limit
@@ -72,9 +81,32 @@ def model_timeout(cmd,guard):
 
 
 def invoke_model(cmd,guard):
-    return subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE,timeout=model_timeout(cmd,guard),
-                          check=True,text=True,encoding='utf-8',errors='replace')
+    event=getattr(REQUEST_LOCAL,"cancel",None)
+    if event is None:
+        return subprocess.run(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE,timeout=model_timeout(cmd,guard),
+                              check=True,text=True,encoding='utf-8',errors='replace')
+    check_cancelled()
+    deadline=time.monotonic()+model_timeout(cmd,guard)
+    with subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                          text=True,encoding="utf-8",errors="replace") as proc:
+        try:
+            while True:
+                check_cancelled()
+                remaining=deadline-time.monotonic()
+                if remaining<=0:raise subprocess.TimeoutExpired(cmd,model_timeout(cmd,guard))
+                try:
+                    out,err=proc.communicate(timeout=min(.25,remaining))
+                    break
+                except subprocess.TimeoutExpired:continue
+            check_cancelled()
+            if proc.returncode:raise subprocess.CalledProcessError(proc.returncode,cmd,out,err)
+            return subprocess.CompletedProcess(cmd,proc.returncode,out,err)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:proc.communicate(timeout=2)
+                except subprocess.TimeoutExpired:proc.kill();proc.communicate()
 
 
 def strip_completion_end(text):
@@ -117,6 +149,8 @@ def run_model(model,prompt,n,guard=False):
                 print("Partial output bytes:",len(exc.output or b""),file=sys.stderr,flush=True)
             raise
     out=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',proc.stdout).strip()
+    if not guard and hasattr(REQUEST_LOCAL,"cancel"):
+        REQUEST_LOCAL.possibly_truncated=not ("[end of text]" in out or "<|im_end|>" in out)
     if "</think>" in out: out=out.rsplit("</think>",1)[1].strip()
     out=re.sub(r'<think>.*?</think>','',out,flags=re.S).strip()
     if '<think>' in out: out=out.split('<think>',1)[0].strip()

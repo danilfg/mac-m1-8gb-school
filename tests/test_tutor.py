@@ -62,7 +62,8 @@ class TutorTests(unittest.TestCase):
         self.assertEqual(tutor.generation_budget("Привет",has_context=True),500)
         self.assertEqual(tutor.generation_budget("Привет, объясни дроби"),500)
         self.assertEqual(tutor.generation_budget("Объясни цикл for",128),128)
-        self.assertEqual(tutor.generation_budget("Объясни цикл for",9999),500)
+        self.assertEqual(tutor.generation_budget("Объясни цикл for",9999),1024)
+        self.assertEqual(tutor.generation_budget("Объясни подробно дроби"),768)
         for bad in (0,-1,True,"128",1.5):
             with self.assertRaises(ValueError): tutor.generation_budget("Привет",bad)
 

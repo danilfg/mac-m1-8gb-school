@@ -42,4 +42,7 @@ with tempfile.TemporaryDirectory() as d:
             assert "for" in result.lower() and any(word in result.lower() for word in ("цикл","повтор","перебор","итерац","элемент")), "Python explanation missing expected concept"
         if "дроби" in q:
             assert "знаменател" in result.lower() and any(word in result.lower() for word in ("общ","нок","одинаков")), "Fractions explanation missing expected concept"
+    for q,expected in (("2/3 + 4/6",r"\frac{4}{3}"),("2/3 × 4/6",r"\frac{4}{9}"),("Уравняй H2 + O2 -> H2O","2H2 + O2 → 2H2O")):
+        result=gateway.complete({"model":"studytutor","messages":[{"role":"user","content":q}]})
+        assert expected in result, "Deterministic school exercise failed: "+q
     print("Real chat and moderation passed",flush=True)
