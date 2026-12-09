@@ -1,4 +1,4 @@
-# StudyTutor 0.8.5 — lifecycle
+# StudyTutor — lifecycle
 
 ## macOS
 - App opens the local Open WebUI in WKWebView, not Chrome/Safari.
@@ -16,3 +16,6 @@
 
 ## Verification
 - CI exercises real launchd start/stop and child cleanup using isolated fixture service accounts, plus Windows task lifecycle. Physical microphone, embedded login, close and RAM behavior require manual acceptance tests on target hardware.
+
+## Controller upgrade recovery (0.8.7)
+The installer verifies the previous controller is unloaded before replacing it. It cleans only fixed Unix socket endpoints, rejecting regular files and symlinks. The new socket resides in /var/run. Registration retries include launchd diagnostics; worker definitions and models are kept if registration fails. CI exercises upgrading a live controller and recovering abandoned socket pathnames.

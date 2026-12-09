@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 BASE='/Library/Application Support/StudyTutor'
 CTL="$BASE/studytutor-control"
 PLIST=/Library/LaunchDaemons/tech.studytutor.control.plist
-[[ ! -e "$BASE" && ! -e "$PLIST" ]]
+source macos/Install-Control.sh
+[[ ! -e "$BASE" && ! -e "$PLIST" && ! -e "$CONTROL_SOCKET" ]]
 for account in _studytutor _studywebui; do
  if /usr/bin/id "$account" >/dev/null 2>&1; then echo "Fixture account already exists"; exit 1; fi
 done
@@ -14,7 +15,7 @@ cleanup(){
  sudo launchctl bootout system/tech.studytutor.control 2>/dev/null || true
  sudo launchctl bootout system/tech.studytutor.webui 2>/dev/null || true
  sudo launchctl bootout system/tech.studytutor.local 2>/dev/null || true
- sudo rm -f "$PLIST"
+ sudo rm -f "$PLIST" "$CONTROL_SOCKET"
  sudo rm -rf "$BASE" "$WORK"
  for account in _studytutor _studywebui; do
   if /usr/bin/id "$account" >/dev/null 2>&1; then sudo dscl . -delete "/Users/$account" || true; fi
@@ -52,9 +53,7 @@ for label in tech.studytutor.local tech.studytutor.webui; do
 EOF
  sudo install -o root -g wheel -m 644 "$WORK/job.plist" "$BASE/services/$label.plist"
 done
-sudo install -o root -g wheel -m 644 macos/Control.plist "$PLIST"
-sudo launchctl bootstrap system "$PLIST"
-for i in {1..15}; do if "$CTL" status; then break; fi; sleep 1; done
+control_register "$WORK/studytutor-control" macos/Control.plist
 [[ $("$CTL" status) == stopped\ * ]]
 # Unprivileged session control, not sudo.
 "$CTL" start
@@ -68,9 +67,34 @@ if "$CTL" arbitrary; then echo "Unexpected command accepted"; exit 1; fi
 [[ $("$CTL" status) == stopped\ 0\ 0 ]]
 ! pgrep -u _studytutor
 ! pgrep -u _studywebui
+# Upgrade an installed controller while both worker jobs remain loaded.
+"$CTL" start
+control_register "$WORK/studytutor-control" macos/Control.plist
+[[ $("$CTL" status) == running\ * ]]
+# Reproduce abandoned socket pathnames from an interrupted installation.
+control_quiesce
+sudo /usr/bin/python3 - "$CONTROL_SOCKET" "$BASE/control.sock" <<'PY'
+import os,socket,sys
+for path in sys.argv[1:]:
+    assert not os.path.lexists(path), path
+    with socket.socket(socket.AF_UNIX) as s:
+        s.bind(path)
+PY
+[[ -S "$CONTROL_SOCKET" && -S "$BASE/control.sock" ]]
+control_register "$WORK/studytutor-control" macos/Control.plist
+[[ $("$CTL" status) == running\ * ]]
+[[ ! -e "$BASE/control.sock" ]]
+# Regular files are never deleted as stale endpoints.
+control_quiesce
+sudo /usr/bin/touch "$CONTROL_SOCKET"
+if control_quiesce; then echo 'Unexpected regular file accepted'; exit 1; fi
+[[ -f "$CONTROL_SOCKET" ]]
+sudo /bin/rm "$CONTROL_SOCKET"
+control_register "$WORK/studytutor-control" macos/Control.plist
+"$CTL" stop
+echo 'Controller upgrade, stale socket recovery and non-socket protection verified'
 sudo "$CTL" --auto-on
-sudo launchctl bootout system/tech.studytutor.control
-sudo launchctl bootstrap system "$PLIST"
+control_register "$WORK/studytutor-control" macos/Control.plist
 for i in {1..15}; do if [[ $("$CTL" status 2>/dev/null || true) == running\ * ]]; then break; fi; sleep 1; done
 [[ $("$CTL" status) == running\ *\ 1 ]]
 sudo "$CTL" --auto-off

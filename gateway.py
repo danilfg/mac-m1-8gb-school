@@ -85,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status);self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Content-Length",str(len(b)));self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(b)
     def do_GET(self):
         if not self.allowed(): return self.send(403,{"error":"Forbidden"})
-        if self.path=="/health": return self.send(200,{"ok":True,"gateway_version":"0.8.6","busy":LOCK.locked(),"models_present":all((tutor.PRIVATE/p).is_file() for p in (os.getenv("TUTOR_MODEL_FILE","model.gguf"),"guard.gguf"))})
+        if self.path=="/health": return self.send(200,{"ok":True,"gateway_version":"0.8.7","busy":LOCK.locked(),"models_present":all((tutor.PRIVATE/p).is_file() for p in (os.getenv("TUTOR_MODEL_FILE","model.gguf"),"guard.gguf"))})
         if self.path=="/v1/models": return self.send(200,{"object":"list","data":[{"id":MODEL,"object":"model","created":0,"owned_by":"local"}]})
         return self.send(404,{"error":"Not found"})
     def do_POST(self):

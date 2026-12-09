@@ -10,6 +10,7 @@ cp macos/StudyTutor.swift "$SOURCE_TMP/main.swift"
 swiftc -swift-version 5 -O -target arm64-apple-macos13.0 -framework AppKit -framework WebKit macos/DesktopSession.swift "$SOURCE_TMP/main.swift" -o "$APP/Contents/MacOS/StudyTutor"
 /usr/bin/clang -O2 -Wall -Wextra macos/StudyTutorControl.c -o "$APP/Contents/Resources/studytutor-control"
 cp macos/Control.plist "$APP/Contents/Resources/Control.plist"
+cp macos/Install-Control.sh "$APP/Contents/Resources/Install-Control.sh"
 codesign --force --sign - "$APP/Contents/Resources/studytutor-control"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -20,8 +21,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>StudyTutor</string>
 <key>CFBundleDisplayName</key><string>StudyTutor</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.8.6</string>
-<key>CFBundleVersion</key><string>20</string>
+<key>CFBundleShortVersionString</key><string>0.8.7</string>
+<key>CFBundleVersion</key><string>21</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>CFBundleDevelopmentRegion</key><string>ru</string>
 <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>

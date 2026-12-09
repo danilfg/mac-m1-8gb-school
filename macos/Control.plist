@@ -7,7 +7,7 @@
 <key>KeepAlive</key><true/>
 <key>ThrottleInterval</key><integer>10</integer>
 <key>Sockets</key><dict><key>Control</key><dict>
-<key>SockPathName</key><string>/Library/Application Support/StudyTutor/control.sock</string>
+<key>SockPathName</key><string>/var/run/tech.studytutor.control.sock</string>
 <key>SockPathMode</key><integer>438</integer>
 </dict></dict>
 </dict></plist>

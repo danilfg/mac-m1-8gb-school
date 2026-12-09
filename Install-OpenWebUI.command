@@ -8,6 +8,7 @@ LABEL='tech.studytutor.webui'
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
 WEBUSER='_studywebui'
 source ./Install-Preflight.command
+if [[ -f ./Install-Control.sh ]]; then source ./Install-Control.sh; fi
 trap 'rc=$?; printf "Installation error: line %s (exit %s)\n" "$LINENO" "$rc" >&2' ERR
 set -E
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || ( $EUID -eq 0 && "${TUTOR_GUI_AUTHORIZED:-0}" != 1 ) ]]; then
@@ -105,7 +106,11 @@ tr_msg '[1/5] Шлюз, модели и IDE' '[1/5] Gateway, models and IDEs'
 progress 1 "$(tr_msg 'Шлюз, модели и IDE' 'Gateway, models and IDEs')"
 # Stop the old controller during installation so a concurrent desktop action
 # cannot restart services while their executable files are being replaced.
-sudo launchctl bootout system/tech.studytutor.control 2>/dev/null || true
+if [[ -f ./Install-Control.sh ]]; then
+ control_quiesce
+else
+ sudo launchctl bootout system/tech.studytutor.control 2>/dev/null || true
+fi
 TUTOR_EDITION=openwebui TUTOR_PROFILE="$PROFILE" TUTOR_APPS="$CASKS" /bin/bash Install-Backend.command
 tr_msg '[2/5] Python 3.12 и зависимости Open WebUI' '[2/5] Python 3.12 and Open WebUI dependencies'
 progress 2 "$(tr_msg 'Python и зависимости Open WebUI' 'Python and Open WebUI dependencies')"
@@ -246,11 +251,8 @@ for i in {1..120}; do
    for label in tech.studytutor.local tech.studytutor.webui; do
     sudo /usr/bin/install -o root -g wheel -m 644 "/Library/LaunchDaemons/$label.plist" "$BASE/services/$label.plist"
    done
-   sudo /usr/bin/install -o root -g wheel -m 755 ./studytutor-control "$BASE/studytutor-control"
-   sudo /usr/bin/install -o root -g wheel -m 644 ./Control.plist /Library/LaunchDaemons/tech.studytutor.control.plist
-   /usr/bin/plutil -lint /Library/LaunchDaemons/tech.studytutor.control.plist
-   sudo launchctl enable system/tech.studytutor.control
-   sudo launchctl bootstrap system /Library/LaunchDaemons/tech.studytutor.control.plist
+   control_register ./studytutor-control ./Control.plist
+   "$BASE/studytutor-control" start
    controlled=0
    for i in {1..15}; do
     if "$BASE/studytutor-control" status | grep -q '^running '; then controlled=1; break; fi

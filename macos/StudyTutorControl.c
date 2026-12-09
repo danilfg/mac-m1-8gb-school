@@ -16,7 +16,7 @@
 #include <string.h>
 
 #define BASE "/Library/Application Support/StudyTutor"
-#define SOCKET_PATH BASE "/control.sock"
+#define SOCKET_PATH "/var/run/tech.studytutor.control.sock"
 #define AUTO_PATH BASE "/autostart"
 static const char *labels[]={"tech.studytutor.local","tech.studytutor.webui"};
 static const char *accounts[]={"_studytutor","_studywebui"};
