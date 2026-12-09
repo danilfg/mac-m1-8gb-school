@@ -157,6 +157,28 @@
       "model_card": "https://huggingface.co/Systran/faster-whisper-tiny/resolve/c9223c2b2e52ca78e2d41e57ff1a8308d8fc9bb6/README.md",
       "kind": "binary",
       "revision": "c9223c2b2e52ca78e2d41e57ff1a8308d8fc9bb6"
+    },
+    "whisper-base.bin": {
+      "package": "danilfg/studytutor-whisper-base",
+      "source": "https://huggingface.co/Systran/faster-whisper-base/resolve/5ff83050b029cf4730c8c89ce0c835b2ea15c6f9/model.bin",
+      "sha256": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9",
+      "minimum": 140000000,
+      "license": "MIT",
+      "license_url": "https://raw.githubusercontent.com/openai/whisper/main/LICENSE",
+      "model_card": "https://huggingface.co/Systran/faster-whisper-base/resolve/5ff83050b029cf4730c8c89ce0c835b2ea15c6f9/README.md",
+      "kind": "binary",
+      "revision": "5ff83050b029cf4730c8c89ce0c835b2ea15c6f9"
+    },
+    "whisper-small.bin": {
+      "package": "danilfg/studytutor-whisper-small",
+      "source": "https://huggingface.co/Systran/faster-whisper-small/resolve/2ec96c5472da50d38d40c0cfe0602af2e94b4c8a/model.bin",
+      "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671",
+      "minimum": 470000000,
+      "license": "MIT",
+      "license_url": "https://raw.githubusercontent.com/openai/whisper/main/LICENSE",
+      "model_card": "https://huggingface.co/Systran/faster-whisper-small/resolve/2ec96c5472da50d38d40c0cfe0602af2e94b4c8a/README.md",
+      "kind": "binary",
+      "revision": "2ec96c5472da50d38d40c0cfe0602af2e94b4c8a"
     }
   }
 }

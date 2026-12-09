@@ -65,6 +65,15 @@ def upstream_sha(url):
         return etag if re.fullmatch("[0-9a-f]{64}",etag) else None
     except Exception:return None
 
+def speech_size():
+    class Memory(ctypes.Structure):
+        _fields_=[("length",ctypes.c_ulong),("load",ctypes.c_ulong)]+[(k,ctypes.c_ulonglong) for k in ("total","available","page_total","page_available","virtual_total","virtual_available","extended")]
+    try:
+        m=Memory();m.length=ctypes.sizeof(m)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)) and round(m.total/1073741824)>=16:return "small"
+    except (AttributeError,OSError):pass
+    return "base"
+
 def required_space(profile, extras, root=ROOT, update_models=True,image_mode="hybrid"):
     if not (root/"installed").exists():return (24 if profile=="2B" else 26)+int(extras[1])-(2 if image_mode=="ocr" else 0)
     need=2+(0 if (root/"ocr-venv"/"Scripts"/"python.exe").is_file() else 2)+(0 if image_mode=="ocr" or model_valid(root/"private"/("mmproj-"+profile+".gguf"),600000000) else 2)
@@ -72,7 +81,7 @@ def required_space(profile, extras, root=ROOT, update_models=True,image_mode="hy
         if not path.exists():need+=extra
     for name,minimum,extra in (("qwen-"+profile+".gguf",1000000000 if profile=="2B" else 2500000000,2 if profile=="2B" else 4),("guard.gguf",400000000,1)):
         if update_models or not model_valid(root/"private"/name,minimum):need+=extra
-    return need+sum(bool(x) for x in extras)
+    return need+sum(bool(x) for x in extras)+int(not (root/"webui-data"/("whisper-"+speech_size())/"model.bin").is_file())
 
 def download(url,dest,log,progress,sha=None,minimum=1,update=False):
     dest=Path(dest);dest.parent.mkdir(parents=True,exist_ok=True)
@@ -308,7 +317,9 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     run([python,root/"embedding_model.py"],log,env)
     if subprocess.run([str(python),"-c","import faster_whisper"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=CREATE_NO_WINDOW).returncode:
         run([uvexe,"pip","install","--python",python,"faster-whisper>=1.2,<2"],log,env)
-    run([python,root/"speech_model.py",data/"whisper-tiny","--install"],log,env)
+    speech="base" if smoke else speech_size()
+    run([python,root/"speech_model.py",data/("whisper-"+speech),"--install"],log,env)
+    (root/"speech-profile").write_text(speech,encoding="ascii")
     bootstrap=data/"bootstrap.json"
     if not (data/"webui.db").exists() or smoke:
         bootstrap.write_text(json.dumps({"WEBUI_ADMIN_EMAIL":email,"WEBUI_ADMIN_PASSWORD":password}),encoding="utf-8")

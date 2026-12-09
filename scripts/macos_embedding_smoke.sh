@@ -24,20 +24,37 @@ mkdir -p "$WORK/webui-data"
 if ! "$WORK/venv/bin/python" -c 'import faster_whisper'; then
  "$WORK/venv/bin/python" -m uv pip install --python "$WORK/venv/bin/python" 'faster-whisper>=1.2,<2'
 fi
-"$WORK/venv/bin/python" speech_model.py "$WORK/webui-data/whisper-tiny" --install
+"$WORK/venv/bin/python" speech_model.py "$WORK/webui-data/whisper-base" --install
+"$WORK/venv/bin/python" speech_model.py "$WORK/webui-data/whisper-small" --install
+printf 'small\n' > "$WORK/speech-profile"
+RU_VOICE=$(/usr/bin/say -v '?' | awk '$0 ~ /ru_RU/ && !found {print $1; found=1}')
+if [[ -n "$RU_VOICE" ]]; then
+ /usr/bin/say -v "$RU_VOICE" -o "$WORK/russian.aiff" 'Объясни, как складывать дроби с разными знаменателями.'
+ /usr/bin/afconvert -f WAVE -d LEI16 "$WORK/russian.aiff" "$WORK/russian.wav"
+else
+ echo '::warning::Russian system voice unavailable; Russian speech accuracy still requires manual testing'
+fi
 # A real synthesized spoken sentence (not an empty audio file).
 /usr/bin/say -o "$WORK/sample.aiff" "Hello, this is a test."
 /usr/bin/afconvert -f WAVE -d LEI16 "$WORK/sample.aiff" "$WORK/sample.wav"
-HF_HUB_OFFLINE=1 "$WORK/venv/bin/python" - "$WORK/webui-data/whisper-tiny" "$WORK/sample.aiff" <<'PY'
+HF_HUB_OFFLINE=1 "$WORK/venv/bin/python" - "$WORK" <<'PY'
 import sys
+from pathlib import Path
 from speech_model import transcribe
-text=transcribe(sys.argv[1],sys.argv[2])
-print("Offline speech recognition:",text)
-assert "test" in text.lower(), "Whisper failed to transcribe spoken fixture"
+work=Path(sys.argv[1])
+for size in ("base","small"):
+    model=work/"webui-data"/("whisper-"+size)
+    text=transcribe(model,work/"sample.aiff","en")
+    print("Offline speech recognition",size,text)
+    assert "test" in text.lower(), "Whisper failed to transcribe spoken fixture"
+    if (work/"russian.aiff").exists():
+        text=transcribe(model,work/"russian.aiff","ru")
+        print("Offline Russian speech",size,text)
+        assert "дроб" in text.lower() and "знаменател" in text.lower()
 PY
 mv "$WORK/hf" "$WORK/webui-data/hf"
 ln -s "$WORK/venv" "$WORK/webui-venv"
-cp webui_start.py embedding_model.py component_registry.py components.json download_model.py "$WORK/"
+cp webui_start.py embedding_model.py speech_model.py component_registry.py components.json download_model.py "$WORK/"
 # Synthetic CI-only administrator, never production credentials.
 "$WORK/venv/bin/python" - "$WORK/webui-data/bootstrap.json" <<'PY'
 import json,secrets,sys
@@ -92,6 +109,14 @@ response.raise_for_status()
 text=response.json()["text"]
 print("WebUI audio endpoint:",text)
 assert "test" in text.lower(), "Audio endpoint did not recognize the test recording"
+ru=Path(sys.argv[2]).with_name("russian.wav")
+if ru.exists():
+    with ru.open("rb") as audio:
+        response=requests.post(base+"/api/v1/audio/transcriptions",headers={"Authorization":"Bearer "+login.json()["token"]},files={"file":("russian.wav",audio,"audio/wav")},timeout=180)
+    response.raise_for_status()
+    text=response.json()["text"]
+    print("Russian WebUI audio endpoint:",text)
+    assert "дроб" in text.lower() and "знаменател" in text.lower()
 headers={"Authorization":"Bearer "+login.json()["token"]}
 question="Объясни ученику 6 класса, как складывать дроби с разными знаменателями."
 direct=requests.get("http://127.0.0.1:8765/v1/models",timeout=5)

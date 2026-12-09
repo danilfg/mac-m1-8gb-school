@@ -95,7 +95,10 @@ ocr=0; [[ -x "$BASE/ocr-venv/bin/python" ]] || ocr=2
 embedding_ready || embedding=1
 for app in $CASKS; do cask_has "$app" || ide=$((ide+1)); done
 NEED=$(additional_gib "$PROFILE" "$backend" "$webui" "$main" "$guard" "$embedding" "$ide")
+SPEECH_SIZE=base
+[[ "$RAM_GIB" -lt 16 ]] || SPEECH_SIZE=small
 NEED=$((NEED+vision+ocr))
+if ! sudo test -f "$DATA/whisper-$SPEECH_SIZE/model.bin"; then NEED=$((NEED+1)); fi
 if [[ "$TUTOR_UPDATE_TOOLS" == 1 && "$backend" == 0 ]]; then NEED=$((NEED+3)); fi
 FREE=$(/bin/df -g "/Library/Application Support" | /usr/bin/awk 'NR==2 {print $4}')
 tr_msg "Дополнительно нужно (оценка): $NEED GiB; доступно: $FREE GiB." "Additional space (estimate): $NEED GiB; available: $FREE GiB."
@@ -216,7 +219,9 @@ if ! "$VENV/bin/python" -c 'import faster_whisper'; then
  sudo /usr/sbin/chown -R root:wheel "$VENV"
  sudo /bin/chmod -R go-w "$VENV"
 fi
-run_service_in "$WEBUSER" "$DATA" /usr/bin/env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_DISABLE_TELEMETRY=1 "$VENV/bin/python" "$BASE/speech_model.py" "$DATA/whisper-tiny" --install
+run_service_in "$WEBUSER" "$DATA" /usr/bin/env HOME="$DATA" HF_HOME="$DATA/hf" HF_HUB_DISABLE_TELEMETRY=1 "$VENV/bin/python" "$BASE/speech_model.py" "$DATA/whisper-$SPEECH_SIZE" --install
+printf '%s\n' "$SPEECH_SIZE" > "$TMP/speech-profile"
+sudo /usr/bin/install -o root -g wheel -m 644 "$TMP/speech-profile" "$BASE/speech-profile"
 progress 5 "$(tr_msg 'Запуск и проверка служб' 'Starting and checking services')"
 sudo /usr/bin/install -o root -g wheel -m 644 webui_start.py "$BASE/webui_start.py"
 printf '%s\n' "$LANGUAGE" > "$TMP/language"
