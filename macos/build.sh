@@ -30,7 +30,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>NSMicrophoneUsageDescription</key><string>StudyTutor uses the microphone for local speech recognition.</string>
 </dict></plist>
 PLIST
-for f in Install.command Install-OpenWebUI.command Install-Backend.command Install-Preflight.command Install-VSCode.command download_model.py llama_runtime.py component_registry.py components.json embedding_model.py speech_model.py neural_ocr.py image_analysis.py tutor.py gateway.py webui_start.py index.html README.md; do cp "$f" "$APP/Contents/Resources/"; done
+for f in Install.command Install-OpenWebUI.command Install-Backend.command Install-Preflight.command Install-VSCode.command download_model.py llama_runtime.py component_registry.py components.json embedding_model.py speech_model.py neural_ocr.py image_analysis.py school_answers.py tutor.py gateway.py webui_start.py index.html README.md; do cp "$f" "$APP/Contents/Resources/"; done
 cp portable/release_update.py macos/Update.command "$APP/Contents/Resources/"
 cp vscode/package.json vscode/extension.js "$APP/Contents/Resources/vscode/"
 chmod +x "$APP"/Contents/Resources/*.command

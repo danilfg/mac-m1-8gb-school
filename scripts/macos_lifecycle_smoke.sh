@@ -89,6 +89,9 @@ pgrep -u _studytutor sleep
 pgrep -u _studywebui sleep
 if "$CTL" --auto-on; then echo "Unprivileged autostart change succeeded"; exit 1; fi
 if "$CTL" arbitrary; then echo "Unexpected command accepted"; exit 1; fi
+# An escaped dedicated-service process models a worker surviving launchd.
+sudo -u _studywebui /usr/bin/nohup /bin/sh -c 'trap "" TERM; exec sleep 600' </dev/null >/dev/null 2>&1 &
+sleep 1
 "$CTL" stop
 [[ $("$CTL" status) == stopped\ 0\ 0 ]]
 ! pgrep -u _studytutor

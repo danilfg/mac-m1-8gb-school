@@ -252,7 +252,7 @@ def install(base,profile,lang,email,password,extras,log,stage,progress,smoke=Fal
     existing_account=(data/"webui.db").exists() and not smoke
     stop(log)
     stage(1,"Python / llama.cpp / OCR")
-    for name in ("tutor.py","gateway.py","webui_start.py","windows_service.py","embedding_model.py","speech_model.py","neural_ocr.py","image_analysis.py","component_registry.py","components.json","download_model.py"):shutil.copy2(base/name,root/name)
+    for name in ("tutor.py","gateway.py","school_answers.py","webui_start.py","windows_service.py","embedding_model.py","speech_model.py","neural_ocr.py","image_analysis.py","component_registry.py","components.json","download_model.py"):shutil.copy2(base/name,root/name)
     uvdir=root/"uv";uvexe=uvdir/"uv.exe"
     if not uvexe.exists():
         archive=cache/"uv.zip";download(UV,archive,log,progress,UV_SHA);unpack(archive,uvdir)

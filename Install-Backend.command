@@ -91,6 +91,7 @@ else echo 'Vision CLI unavailable; neural OCR remains available'; fi
 sudo /usr/bin/install -o root -g wheel -m 644 image_analysis.py "$BASE/image_analysis.py"
 sudo launchctl bootout "system/$LABEL" 2>/dev/null || true
 sudo /usr/bin/install -o root -g wheel -m 644 tutor.py "$BASE/tutor.py"
+sudo /usr/bin/install -o root -g wheel -m 644 school_answers.py "$BASE/school_answers.py"
 sudo /usr/bin/install -o root -g wheel -m 644 index.html "$BASE/index.html"
 sudo /usr/bin/install -d -o root -g wheel -m 755 "$BASE/vscode"
 sudo /usr/bin/install -o root -g wheel -m 644 vscode/package.json "$BASE/vscode/package.json"

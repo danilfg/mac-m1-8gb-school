@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <libproc.h>
 
 #define BASE "/Library/Application Support/StudyTutor"
 #define SOCKET_PATH "/var/run/tech.studytutor.control.sock"
@@ -39,15 +40,23 @@ static int launch(const char *verb, int i, int file) {
 }
 static int loaded(int i){return launch("print",i,0)==0;}
 static int auto_enabled(void){return access(AUTO_PATH,F_OK)==0;}
+static int service_uid(uid_t uid){
+    for(int i=0;i<2;i++){
+        struct passwd *p=getpwnam(accounts[i]);
+        if(p && p->pw_uid==uid && uid>=400 && uid<500 &&
+           !strcmp(p->pw_shell,"/usr/bin/false"))return 1;
+    }
+    return 0;
+}
 static int process_info(long *rss){
     uid_t uids[2]; int valid[2]={0,0};
     for(int i=0;i<2;i++){struct passwd *p=getpwnam(accounts[i]); if(p){uids[i]=p->pw_uid;valid[i]=1;}}
     /* Constant command, numeric UID match; never accept arbitrary PIDs from clients. */
-    FILE *p=popen("/bin/ps -axo uid=,rss=","r");
+    FILE *p=popen("/bin/ps -axo uid=,rss=,state=","r");
     if(!p)return -1;
-    char line[256];unsigned int uid;long kb;int count=0;*rss=0;
+    char line[256],state[32];unsigned int uid;long kb;int count=0;*rss=0;
     while(fgets(line,sizeof line,p)){
-        if(sscanf(line,"%u %ld",&uid,&kb)==2 &&
+        if(sscanf(line,"%u %ld %31s",&uid,&kb,state)==3 && state[0]!='Z' &&
            ((valid[0]&&uid==uids[0])||(valid[1]&&uid==uids[1]))){count++;*rss+=kb;}
     }
     return pclose(p)==0?count:-1;
@@ -58,11 +67,28 @@ static int start_workers(void){
     }
     return loaded(0)&&loaded(1);
 }
+/* Only dedicated non-login service UIDs, never an arbitrary client PID or
+ * a process belonging to the logged-in user. Recheck credentials at signal time. */
+static void signal_remaining(int sig){
+    FILE *p=popen("/bin/ps -axo pid=,uid=,state=","r");
+    if(!p)return;
+    char line[256],state[32];int pid;unsigned int uid;
+    while(fgets(line,sizeof line,p)){
+        if(sscanf(line,"%d %u %31s",&pid,&uid,state)!=3 || pid<=1 || state[0]=='Z' || !service_uid(uid))continue;
+        struct proc_bsdinfo info;
+        if(proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&info,sizeof info)==sizeof info &&
+           info.pbi_uid==uid && info.pbi_ruid==uid)kill(pid,sig);
+    }
+    pclose(p);
+}
 static int stop_workers(void){
     for(int i=1;i>=0;i--)if(loaded(i))launch("bootout",i,0);
-    for(int i=0;i<20;i++){
-        long rss=0;
-        if(!loaded(0)&&!loaded(1)&&process_info(&rss)==0)return 1;
+    for(int i=0;i<70;i++){
+        long rss=0;int a=loaded(0),b=loaded(1),count=process_info(&rss);
+        if(!a&&!b&&count==0)return 1;
+        if(i==10||i==30){for(int j=1;j>=0;j--)if(loaded(j))launch("bootout",j,0);}
+        if(!a&&!b&&i==12)signal_remaining(SIGTERM);
+        if(!a&&!b&&i==40)signal_remaining(SIGKILL);
         usleep(500000);
     }
     return 0;
@@ -88,7 +114,14 @@ static void serve(int fd){
     }
     if(!terminated){reply(fd,"ERROR invalid command\n");return;}
     if(strcmp(cmd,"start")==0){reply(fd,start_workers()?"OK\n":"ERROR start failed\n");}
-    else if(strcmp(cmd,"stop")==0){reply(fd,stop_workers()?"OK\n":"ERROR workers remain\n");}
+    else if(strcmp(cmd,"stop")==0){
+        if(stop_workers())reply(fd,"OK\n");
+        else {
+            long rss=0;int count=process_info(&rss);char msg[160];
+            snprintf(msg,sizeof msg,"ERROR workers remain: gateway=%d webui=%d live=%d rss=%ld MiB\n",loaded(0),loaded(1),count,rss/1024);
+            reply(fd,msg);
+        }
+    }
     else if(strcmp(cmd,"status")==0){
         int a=loaded(0),b=loaded(1);long rss=0;int count=process_info(&rss);
         const char *state=a&&b?"running":(!a&&!b&&count==0?"stopped":"partial");

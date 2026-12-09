@@ -22,6 +22,7 @@ on:
       - component_registry.py
       - components.json
       - tutor.py
+      - school_answers.py
       - gateway.py
       - webui_start.py
       - windows_service.py

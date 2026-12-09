@@ -192,6 +192,7 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
     func stop(quit:Bool,then:(()->Void)?=nil){
         guard !operation else{return}
         operation=true;refresh()
+        web.stopLoading()
         DispatchQueue.global(qos:.userInitiated).async { [weak self] in
             let (ok,message)=Self.command(["stop"])
             DispatchQueue.main.async {
@@ -220,8 +221,7 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
     @objc func reloadChat(){if state=="running" && loaded{web.reload()}else{start()}}
     @objc func restart(){stop(quit:false){[weak self] in self?.start()}}
     @objc func quit(){
-        if operation{alert(t("Службы заняты запуском или остановкой","Services are starting or stopping"),t("Повторите после завершения операции.","Try again when the operation completes."));return}
-        if quitting{return}
+        if quitting || operation{return}
         quitting=true;stop(quit:true)
     }
     @objc func toggleBackground(){prefs.set(!prefs.bool(forKey:"background"),forKey:"background");refresh()}
