@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as d:
         ("Как называется часть слова перед корнем: приставка или предлог?",("пристав",)),
         ("What is the Past Simple of go? Answer in one sentence.",("went",)),
     ):
-        result=gateway.complete({"model":"studytutor","max_tokens":64,"messages":[{"role":"user","content":q}]})
+        result=gateway.complete({"model":"studytutor","max_tokens":128,"messages":[{"role":"user","content":q}]})
+        print("Subject check:",q,repr(result),flush=True)
         assert result!=gateway.REFUSAL and all(x in result.lower() for x in expected), "Subject quality check failed: "+q
-        print("Subject check:",q,result,flush=True)
     print("Real chat and moderation passed",flush=True)

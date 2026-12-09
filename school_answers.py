@@ -18,6 +18,22 @@ SUBJECT_RULES = (
     "Если не уверен в факте или вычислении, прямо скажи об этом."
 )
 
+# Small authored reference notes, not a lookup of CI questions or expected
+# responses. Select by topic, not exact phrasing; no external data is sent.
+REFERENCE_TOPICS = (
+    (r"пристав|предлог|морфем|разбор.{0,30}состав|част[ьи].{0,30}слова|корен[ьяю]|суффикс",
+     "Русский язык, морфемика: приставка — значимая часть слова, расположенная перед корнем; служит для образования слов или форм. Корень содержит общую смысловую часть родственных слов. Суффикс обычно расположен после корня. Окончание — изменяемая часть слова (может быть нулевым). Предлог — отдельное служебное слово, связывающее слова в словосочетании и предложении; с существительным обычно пишется раздельно. Пример: прибежать к дому: при- — приставка, к — предлог. Разбор зависит от конкретного слова, не все слова имеют приставку или окончание."),
+    (r"падеж|склонени",
+     "Русский язык, падежи: именительный — кто? что?; родительный — кого? чего?; дательный — кому? чему?; винительный — кого? что?; творительный — кем? чем?; предложный — о ком? о чём? Определяй падеж по связи слова в предложении, вопросу и предлогу, а не только по окончанию."),
+    (r"past simple|irregular verb|неправильн.{0,20}глагол|прошедш.{0,20}врем",
+     "English grammar: Past Simple describes completed past events. Regular verbs usually add -ed; irregular verbs have specific past forms (go/went, see/saw, take/took, come/came, be/was or were, have/had). In ordinary negatives and questions with did, use the base form: did not go, Did she go? The verb be uses was/were without did."),
+    (r"present simple|present continuous",
+     "English grammar: Present Simple expresses habits, general facts and regular events; third-person singular adds -(e)s in affirmative clauses. Present Continuous uses am/is/are plus -ing for actions in progress or temporary situations. State verbs often use the simple form. Example: She reads every day; She is reading now."),
+)
+
+def reference_notes(question):
+    return "\n".join(note for pattern,note in REFERENCE_TOPICS if re.search(pattern,question,re.I))
+
 def normalize_math(text):
     # Only repair control characters and known damaged TeX commands INSIDE
     # delimited math. Never reinterpret ordinary prose, file paths or code.

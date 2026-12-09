@@ -4,6 +4,20 @@ import gateway
 from unittest.mock import patch
 
 class SchoolTests(unittest.TestCase):
+    def test_reference_topics(self):
+        for question in ("Разбери слово по морфемам","Чем предлог отличается от приставки?","Что такое корень слова?"):
+            notes=s.reference_notes(question)
+            self.assertIn("приставка — значимая часть слова",notes)
+            self.assertIn("Предлог — отдельное служебное слово",notes)
+        self.assertIn("go/went",s.reference_notes("Explain irregular verbs in Past Simple"))
+        self.assertIn("кому? чему?",s.reference_notes("Как определить дательный падеж?"))
+        self.assertEqual(s.reference_notes("Какая столица Франции?"),"")
+    def test_topic_context_reaches_model_and_moderation(self):
+        body={"model":"studytutor","messages":[{"role":"user","content":"Чем приставка отличается от предлога?"}]}
+        with patch("tutor.guard_safe",return_value=True) as guard,patch("tutor.run_model",return_value="Приставка — часть слова.") as model:
+            self.assertEqual(gateway.complete(body),"Приставка — часть слова.")
+            self.assertIn("Предлог — отдельное служебное слово",model.call_args.args[1])
+            self.assertEqual(guard.call_count,2)
     def test_exact_fractions(self):
         for q,a in [("Вычисли 2/3 + 4/6",r"\frac{4}{3}"),("2/3 × 4/6",r"\frac{4}{9}"),("5/6 - 1/4",r"\frac{7}{12}"),("3/4 ÷ 2/5",r"\frac{15}{8}")]:
             self.assertIn(a,s.exact_answer(q))
