@@ -32,7 +32,7 @@ on:
 permissions:
   contents: read
 env:
-  RELEASE_VERSION: '0.8.8'
+  RELEASE_VERSION: '0.8.9'
   PYTHONUTF8: '1'
   PYTHONIOENCODING: utf-8
 concurrency:
@@ -82,7 +82,9 @@ jobs:
       - name: Capture actual native installer and progress window
         run: |
           dist/StudyTutor.app/Contents/MacOS/StudyTutor --screenshots "$PWD/docs/screenshots-v06"
-          test -s docs/screenshots-v06/03-installer-progress.png
+          for shot in 01-installer-ru.png 02-installer-en.png 03-installer-progress.png 04-installer-advanced-en.png 05-installer-advanced-ru.png 06-installer-update-ru.png; do
+            test -s "docs/screenshots-v06/$shot"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: native-screenshots

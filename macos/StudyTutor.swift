@@ -1,12 +1,34 @@
 import AppKit
 import Foundation
 
+private final class InstallerCanvas: NSView {
+    override var isFlipped: Bool { true }
+}
+
 final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!
     var content: NSView!
     var language = "ru"
     var languageMenu = NSPopUpButton()
-    var modelMenu = NSPopUpButton()
+    var modelChoice = "2B"
+    var didExpand = false
+    var model2 = NSButton(radioButtonWithTitle:"",target:nil,action:nil)
+    var model4 = NSButton(radioButtonWithTitle:"",target:nil,action:nil)
+    var modelKeep = NSButton(radioButtonWithTitle:"",target:nil,action:nil)
+    var formCanvas = InstallerCanvas()
+    var bodyScroll = NSScrollView()
+    var logo = NSImageView()
+    var autoModel = NSTextField(labelWithString:"")
+    var featureIcons = [NSImageView]()
+    var featureLabels = [NSTextField]()
+    var photoDetail = NSTextField(wrappingLabelWithString:"")
+    var updatesLabel = NSTextField(labelWithString:"")
+    var versionLabel = NSTextField(labelWithString:"StudyTutor 0.8.9 • Apple Silicon")
+    var rules = [NSBox]()
+    var footerRule = NSBox()
+    var lastExpanded: Bool?
+    var normalBodyHeight: CGFloat = 365
+    var advancedBodyHeight: CGFloat = 606
     var imageMenu = NSPopUpButton()
     var imageLabel = NSTextField(labelWithString: "")
     var imageChoice = 2
@@ -33,8 +55,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static func automaticProfile(_ ram: Int) -> String { ram >= 16 ? "4B" : "2B" }
     var selectedProfile: String {
         guard advanced.state == .on else { return Self.automaticProfile(ramGiB) }
-        let index = modelMenu.indexOfSelectedItem
-        return existing && index == 0 ? "AUTO" : (index == (existing ? 2 : 1) ? "4B" : "2B")
+        return modelChoice == "AUTO" && !existing ? Self.automaticProfile(ramGiB) : modelChoice
     }
     var selectedImage: Int { advanced.state == .on ? imageChoice : 2 }
     struct DownloadState: Decodable {
@@ -86,7 +107,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.8.8" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.8.9" {
             openDesktop()
             return
         }
@@ -99,59 +120,69 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.appearance = NSAppearance(named: .aqua)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        content = NSView(frame: NSRect(x: 0, y: 0, width: 720, height: 610))
-        content.wantsLayer = true
-        content.layer?.backgroundColor = NSColor(calibratedWhite: 0.97, alpha: 1).cgColor
+        content = InstallerCanvas(frame: NSRect(x:0,y:0,width:660,height:510))
         window.contentView = content
-
-        func add(_ v: NSView, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
-            v.frame = NSRect(x: x, y: y, width: w, height: h); content.addSubview(v)
+        content.wantsLayer = true
+        content.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        bodyScroll.borderType = .noBorder
+        bodyScroll.drawsBackground = false
+        bodyScroll.hasVerticalScroller = true
+        bodyScroll.autohidesScrollers = true
+        bodyScroll.scrollerStyle = .overlay
+        bodyScroll.documentView = formCanvas
+        content.addSubview(bodyScroll)
+        func label(_ field: NSTextField, _ size: CGFloat, _ weight: NSFont.Weight = .regular, secondary: Bool = false) {
+            field.font = .systemFont(ofSize:size,weight:weight)
+            field.textColor = secondary ? .secondaryLabelColor : .labelColor
         }
-        func label(_ field: NSTextField, _ size: CGFloat, _ weight: NSFont.Weight = .regular) {
-            field.font = NSFont.systemFont(ofSize: size, weight: weight)
-            field.textColor = .labelColor
+        logo.image = NSImage(systemSymbolName:"graduationcap.fill",accessibilityDescription:"StudyTutor")
+        logo.contentTintColor = .systemBlue
+        label(heading,26,.bold);label(subtitle,13,secondary:true)
+        label(langLabel,14,.semibold);label(modelLabel,15,.semibold)
+        label(imageLabel,15,.semibold);label(optional,15,.semibold);label(updatesLabel,15,.semibold)
+        label(autoSummary,13,.medium,secondary:true);label(autoModel,26,.bold)
+        label(photoDetail,12,secondary:true);label(mandatory,12,secondary:true)
+        label(disk,17,.semibold);label(detail,12,secondary:true);label(versionLabel,11,secondary:true)
+        languageMenu.addItems(withTitles:["Русский","English"])
+        if existing, let saved = try? String(contentsOfFile:base+"language",encoding:.utf8), saved.trimmingCharacters(in:.whitespacesAndNewlines) == "en" {
+            language = "en";languageMenu.selectItem(at:1)
         }
-        let logo = NSImageView(image: NSImage(systemSymbolName: "graduationcap.fill", accessibilityDescription: "StudyTutor")!)
-        logo.contentTintColor = NSColor.systemBlue; add(logo, 30, 535, 48, 48)
-        label(heading, 26, .bold); add(heading, 92, 557, 590, 34)
-        label(subtitle, 13); subtitle.textColor = .secondaryLabelColor; add(subtitle, 92, 516, 590, 38)
-        label(langLabel, 14, .semibold); add(langLabel, 32, 479, 180, 22)
-        languageMenu.addItems(withTitles: ["Русский", "English"])
-        languageMenu.target = self; languageMenu.action = #selector(changed)
-        add(languageMenu, 220, 475, 465, 30)
-        label(modelLabel, 14, .semibold); add(modelLabel, 32, 435, 180, 22)
-        modelMenu.target = self; modelMenu.action = #selector(changed)
-        add(modelMenu, 220, 430, 465, 30)
-        label(imageLabel, 14, .semibold); add(imageLabel, 32, 396, 180, 22)
-        imageMenu.target = self; imageMenu.action = #selector(changed); add(imageMenu, 220, 392, 465, 30)
-        if existing, let mode = try? String(contentsOfFile: base + "image-mode", encoding: .utf8) { imageChoice = ["ocr","vision","hybrid"].firstIndex(of: mode.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 2 }
-        label(mandatory, 13); add(mandatory, 32, 337, 650, 53)
-        label(optional, 14, .semibold); add(optional, 32, 308, 650, 25)
-        defaultThonny = !existing || FileManager.default.fileExists(atPath: "/Applications/Thonny.app")
-        defaultVSCode = existing && FileManager.default.fileExists(atPath: "/Applications/Visual Studio Code.app")
-        thonny.state = defaultThonny ? .on : .off
-        vscode.state = defaultVSCode ? .on : .off
-        thonny.target = self; thonny.action = #selector(changed); add(thonny, 32, 276, 330, 28)
-        vscode.target = self; vscode.action = #selector(changed); add(vscode, 365, 276, 325, 28)
-        updateTools.target=self;updateTools.action = #selector(changed);add(updateTools,32,243,330,28)
-        updateModels.target=self;updateModels.action = #selector(changed);add(updateModels,365,243,325,28)
+        languageMenu.target=self;languageMenu.action = #selector(changed)
+        modelChoice=Self.automaticProfile(ramGiB)
+        for button in [model2,model4,modelKeep] {
+            button.target=self;button.action = #selector(modelChanged(_:));button.font = .systemFont(ofSize:14)
+        }
+        model2.identifier=NSUserInterfaceItemIdentifier("2B")
+        model4.identifier=NSUserInterfaceItemIdentifier("4B")
+        modelKeep.identifier=NSUserInterfaceItemIdentifier("AUTO")
+        if existing, let mode = try? String(contentsOfFile:base+"image-mode",encoding:.utf8) {imageChoice=["ocr","vision","hybrid"].firstIndex(of:mode.trimmingCharacters(in:.whitespacesAndNewlines)) ?? 2}
+        imageMenu.target=self;imageMenu.action = #selector(changed)
+        defaultThonny = !existing || FileManager.default.fileExists(atPath:"/Applications/Thonny.app")
+        defaultVSCode = existing && FileManager.default.fileExists(atPath:"/Applications/Visual Studio Code.app")
+        thonny.state=defaultThonny ? .on : .off
+        vscode.state=defaultVSCode ? .on : .off
         updateModels.state = .on
-        label(autoSummary, 17);add(autoSummary,32,315,650,130)
-        // Populate selection once before refresh so the first advanced view starts
-        // at the hardware recommendation, even on an existing installation.
-        if existing {modelMenu.addItem(withTitle:"Keep")}
-        modelMenu.addItems(withTitles:["2B","4B"])
-        modelMenu.selectItem(at:(existing ? 1 : 0)+(Self.automaticProfile(ramGiB)=="4B" ? 1 : 0))
-        let separator = NSBox(frame: NSRect(x: 32, y: 222, width: 650, height: 1))
-        separator.boxType = .separator; content.addSubview(separator)
-        label(disk, 19, .semibold); add(disk, 32, 157, 650, 57)
-        label(detail, 13); detail.textColor = .secondaryLabelColor; add(detail, 32, 100, 650, 55)
-        advanced.target = self; advanced.action = #selector(changed); add(advanced, 32, 76, 650, 24)
-        install.bezelStyle = .rounded; install.controlSize = .large
-        install.target = self; install.action = #selector(beginInstall)
-        install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.8.8 • Apple Silicon")
-        version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
+        for button in [thonny,vscode,updateTools,updateModels,advanced] {
+            button.target=self;button.action = #selector(changed);button.font = .systemFont(ofSize:14)
+        }
+        for _ in 0..<4 {
+            let rule=NSBox();rule.boxType = .separator;rules.append(rule);formCanvas.addSubview(rule)
+        }
+        for _ in 0..<5 {
+            let icon=NSImageView(image:NSImage(systemSymbolName:"checkmark.circle.fill",accessibilityDescription:nil)!)
+            icon.contentTintColor = .systemGreen
+            let field=NSTextField(labelWithString:"");label(field,14)
+            featureIcons.append(icon);featureLabels.append(field)
+            formCanvas.addSubview(icon);formCanvas.addSubview(field)
+        }
+        let fields:[NSView]=[logo,heading,subtitle,langLabel,languageMenu,autoSummary,autoModel,
+            modelLabel,model2,model4,modelKeep,imageLabel,imageMenu,photoDetail,optional,thonny,vscode,
+            updatesLabel,updateTools,updateModels,mandatory]
+        for field in fields {formCanvas.addSubview(field)}
+        footerRule.boxType = .separator
+        for field in [footerRule as NSView,disk,detail,advanced,install,versionLabel] {content.addSubview(field)}
+        install.bezelStyle = .rounded;install.controlSize = .large
+        install.target=self;install.action = #selector(beginInstall);install.keyEquivalent = "\r"
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -161,11 +192,23 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let folder = screenshotFolder {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 self.capture(folder, "01-installer-ru.png")
-                self.languageMenu.selectItem(at: 1); self.changed()
-                self.ramGiB = 16; self.refresh()
+                let compactHeight=self.content.bounds.height
+                precondition(self.selectedProfile=="2B" && self.model2.isHidden && !self.autoModel.isHidden)
+                self.languageMenu.selectItem(at:1);self.ramGiB=16;self.changed()
+                precondition(self.selectedProfile=="4B")
                 self.capture(folder, "02-installer-en.png")
-                self.advanced.state = .on;self.modelMenu.selectItem(at:1);self.vscode.state = .on;self.refresh()
+                self.existing=true;self.ramGiB=32;self.advanced.state = .on;self.vscode.state = .on;self.changed()
+                precondition(self.selectedProfile=="4B" && self.model4.state == .on && self.autoModel.isHidden)
+                precondition(self.content.bounds.height>compactHeight && !self.modelKeep.isHidden)
                 self.capture(folder, "04-installer-advanced-en.png")
+                self.languageMenu.selectItem(at:0);self.changed()
+                self.capture(folder, "05-installer-advanced-ru.png")
+                self.model2.performClick(nil)
+                precondition(self.selectedProfile=="2B" && self.model2.state == .on && self.model4.state == .off)
+                self.advanced.state = .off;self.changed()
+                precondition(self.selectedProfile=="4B" && self.content.bounds.height==compactHeight)
+                self.capture(folder, "06-installer-update-ru.png")
+                print("Native installer layout, mode switching and radio selection verified")
                 self.showProgress()
                 self.language = "ru"
                 self.showProgress()
@@ -178,48 +221,134 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    @objc func changed() {
-        language = languageMenu.indexOfSelectedItem == 1 ? "en" : "ru"
-        if imageMenu.indexOfSelectedItem >= 0 { imageChoice = imageMenu.indexOfSelectedItem }
+    @objc func modelChanged(_ sender:NSButton) {
+        modelChoice=sender.identifier?.rawValue ?? Self.automaticProfile(ramGiB)
         refresh()
     }
 
+    @objc func changed() {
+        language = languageMenu.indexOfSelectedItem == 1 ? "en" : "ru"
+        if imageMenu.indexOfSelectedItem >= 0 { imageChoice = imageMenu.indexOfSelectedItem }
+        if advanced.state == .on && !didExpand {
+            modelChoice=Self.automaticProfile(ramGiB);didExpand=true
+        }
+        refresh()
+    }
+
+    func resizeInstaller(_ width:CGFloat,_ height:CGFloat) {
+        if window.contentView?.bounds.size != NSSize(width:width,height:height) {
+            window.setContentSize(NSSize(width:width,height:height))
+            window.center()
+        }
+    }
+
+    func layoutInstaller(expanded:Bool) {
+        let w:CGFloat=660, margin:CGFloat=28, lineWidth=w-2*margin
+        let bodyHeight=expanded ? advancedBodyHeight : normalBodyHeight
+        let footerHeight:CGFloat=151
+        let available=(window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
+        let height=min(bodyHeight+footerHeight,max(390,available-44))
+        // In the expanded mode, the settings scroll on short displays.
+        // The disk status, advanced toggle and primary action stay visible.
+        if content.bounds.size != NSSize(width:w,height:height) {
+            window.setContentSize(NSSize(width:w,height:height));window.center()
+        }
+        content.frame.size=NSSize(width:w,height:height)
+        let viewport=height-footerHeight
+        bodyScroll.frame=NSRect(x:0,y:0,width:w,height:viewport)
+        formCanvas.frame=NSRect(x:0,y:0,width:w,height:bodyHeight)
+        func place(_ v:NSView,_ x:CGFloat,_ y:CGFloat,_ width:CGFloat,_ h:CGFloat) {
+            v.frame=NSRect(x:x,y:y,width:width,height:h)
+        }
+        place(logo,margin,24,44,44)
+        place(heading,86,20,546,34);place(subtitle,86,56,546,27)
+        place(langLabel,margin,105,180,22);place(languageMenu,340,99,292,30)
+        place(rules[0],margin,143,lineWidth,1);rules[0].isHidden=false
+        place(autoSummary,margin,158,lineWidth,20);place(autoModel,margin,181,lineWidth,35)
+        for i in featureLabels.indices {
+            let y=CGFloat(222+i*25)
+            place(featureIcons[i],margin,y,18,18);place(featureLabels[i],margin+28,y-1,lineWidth-28,22)
+        }
+        place(modelLabel,margin,158,lineWidth,22)
+        place(model2,margin,185,lineWidth,22)
+        place(model4,margin,211,lineWidth,22)
+        place(modelKeep,margin,237,lineWidth,22)
+        let shift:CGFloat=existing ? 0 : -26
+        place(rules[1],margin,271+shift,lineWidth,1)
+        place(imageLabel,margin,283+shift,lineWidth,22)
+        place(imageMenu,margin,307+shift,lineWidth,30)
+        place(photoDetail,margin,341+shift,lineWidth,32)
+        place(rules[2],margin,378+shift,lineWidth,1)
+        place(optional,margin,390+shift,lineWidth,22)
+        place(thonny,margin,416+shift,lineWidth,23)
+        place(vscode,margin,442+shift,lineWidth,23)
+        place(rules[3],margin,474+shift,lineWidth,1)
+        place(updatesLabel,margin,486+shift,lineWidth,22)
+        place(updateTools,margin,511+shift,lineWidth,23)
+        place(updateModels,margin,537+shift,lineWidth,23)
+        place(mandatory,margin,564+shift,lineWidth,34)
+        for i in 1...3 {rules[i].isHidden = !expanded}
+        let detailViews:[NSView]=[modelLabel,model2,model4,modelKeep,imageLabel,imageMenu,photoDetail,optional,thonny,vscode,updatesLabel,updateTools,updateModels,mandatory]
+        for v in detailViews {v.isHidden = !expanded}
+        modelKeep.isHidden = !expanded || !existing
+        autoSummary.isHidden=expanded;autoModel.isHidden=expanded
+        for v in featureIcons {v.isHidden=expanded}
+        for v in featureLabels {v.isHidden=expanded}
+        place(footerRule,margin,viewport,lineWidth,1)
+        place(disk,margin,viewport+13,lineWidth,25)
+        place(detail,margin,viewport+42,lineWidth,39)
+        place(advanced,margin,viewport+84,lineWidth,24)
+        place(versionLabel,margin,viewport+119,300,20)
+        place(install,420,viewport+111,212,34)
+        if lastExpanded != expanded {
+            bodyScroll.contentView.scroll(to:.zero)
+            bodyScroll.reflectScrolledClipView(bodyScroll.contentView)
+            lastExpanded=expanded
+        }
+    }
+
     func refresh() {
-        let selected = max(0, modelMenu.indexOfSelectedItem)
-        heading.stringValue = t("Установка ИИ-репетитора", "Install StudyTutor")
-        subtitle.stringValue = t("Локальная учёба • Open WebUI • \(ramGiB) ГБ RAM", "Local learning • Open WebUI • \(ramGiB) GB RAM")
-        langLabel.stringValue = t("Язык интерфейса", "Interface language")
-        modelLabel.stringValue = t("Основная модель", "Main model")
-        modelMenu.removeAllItems()
-        if existing { modelMenu.addItem(withTitle: t("Текущая модель — сохранить", "Keep current model")) }
-        modelMenu.addItems(withTitles: [t("2B — экономная · ~1,3 ГБ", "2B — lightweight · ~1.3 GB"), t("4B — ~2,8 ГБ · RAM от 16 ГБ", "4B — ~2.8 GB · 16 GB RAM recommended")])
-        modelMenu.selectItem(at: min(selected, existing ? 2 : 1))
-        let is4B = selectedProfile == "4B"
-        imageLabel.stringValue = t("Анализ фото", "Photo analysis")
+        heading.stringValue = existing ? t("Обновление ИИ-репетитора","Update StudyTutor") : t("Установка ИИ-репетитора","Install StudyTutor")
+        subtitle.stringValue = t("Локальная учёба • Apple Silicon • \(ramGiB) ГБ RAM","Local learning • Apple Silicon • \(ramGiB) GB RAM")
+        langLabel.stringValue=t("Язык интерфейса","Interface language")
+        modelLabel.stringValue=t("Основная модель","Main model")
+        model2.title=t("Qwen3.5 2B — экономичная, ~1,3 ГБ","Qwen3.5 2B — lightweight, ~1.3 GB")
+        model4.title=t("Qwen3.5 4B — ~2,8 ГБ, RAM от 16 ГБ","Qwen3.5 4B — ~2.8 GB, 16 GB RAM recommended")
+        modelKeep.title=t("Сохранить текущую модель","Keep current model")
+        model2.state=modelChoice=="2B" ? .on : .off
+        model4.state=modelChoice=="4B" ? .on : .off
+        modelKeep.state=modelChoice=="AUTO" ? .on : .off
+        let is4B=selectedProfile=="4B"
+        imageLabel.stringValue=t("Анализ фотографий","Photo analysis")
         imageMenu.removeAllItems()
-        imageMenu.addItems(withTitles: [t("Экономичный — нейросетевое OCR", "Lightweight — neural OCR"), t("Интеллектуальный — Qwen Vision", "Intelligent — Qwen Vision"), t("Комбинированный — OCR + Vision", "Combined — OCR + Vision")])
-        imageMenu.selectItem(at: imageChoice)
-        advanced.title = t("Расширенная настройка установки", "Advanced installation settings")
-        updateTools.title = t("Обновить Homebrew и IDE", "Update Homebrew and IDEs")
-        updateModels.title = t("Проверить обновления моделей", "Check model updates")
-        let expanded = advanced.state == .on
-        for view in [modelLabel as NSView,modelMenu,imageLabel,imageMenu,mandatory,optional,thonny,vscode,updateTools,updateModels] { view.isHidden = !expanded }
-        autoSummary.isHidden = expanded
-        autoSummary.stringValue = t("Автоматически подобрано для вашего Mac\nQwen3.5 \(Self.automaticProfile(ramGiB)) • \(ramGiB) ГБ RAM\nФото, PDF, голосовой ввод и безопасный чат включены.",
-                                    "Automatically selected for your Mac\nQwen3.5 \(Self.automaticProfile(ramGiB)) • \(ramGiB) GB RAM\nPhoto analysis, PDFs, voice input and moderated chat included.")
-        mandatory.stringValue = t("Обязательные компоненты\nOpen WebUI • llama.cpp • Qwen3Guard (~0,5 ГБ)\nПоиск по PDF • нейросетевое OCR • Qwen Vision",
-                                  "Required components\nOpen WebUI • llama.cpp • Qwen3Guard (~0.5 GB)\nPDF search • neural OCR • Qwen Vision")
-        optional.stringValue = t("Дополнительные приложения", "Optional applications")
-        thonny.title = t("Thonny — изучение Python · ~0,3–0,5 ГБ", "Thonny — learn Python · ~0.3–0.5 GB")
-        vscode.title = t("VS Code — программирование · ~0,5–1 ГБ", "VS Code — coding · ~0.5–1 GB")
+        imageMenu.addItems(withTitles:[t("Экономичный — распознавание текста","Lightweight — text recognition"),t("Интеллектуальный — Qwen Vision","Intelligent — Qwen Vision"),t("Комбинированный — OCR + Vision","Combined — OCR + Vision")])
+        imageMenu.selectItem(at:imageChoice)
+        photoDetail.stringValue=[
+            t("Распознавание текста с минимальным потреблением ресурсов.","Text recognition with minimal resource use."),
+            t("Анализ содержимого изображений нейросетью.","AI analysis of image contents."),
+            t("Распознавание текста, формул, рисунков и схем.","Recognition of text, formulas, pictures and diagrams.")
+        ][imageChoice]
+        advanced.title=t("Расширенная настройка установки","Advanced installation settings")
+        updatesLabel.stringValue=t("Обновление компонентов","Component updates")
+        updateTools.title=t("Обновить Homebrew и IDE","Update Homebrew and IDEs")
+        updateModels.title=t("Проверить обновления моделей","Check model updates")
+        let expanded=advanced.state == .on
+        autoSummary.stringValue=t("Автоматически подобрано для вашего Mac","Automatically selected for your Mac")
+        autoModel.stringValue="Qwen3.5 "+Self.automaticProfile(ramGiB)
+        let features=[t("Учебный чат","Learning chat"),t("Анализ фотографий","Photo analysis"),t("Работа с учебниками PDF","PDF textbooks"),t("Голосовой ввод","Voice input"),t("Модерация ответов","Response moderation")]
+        for (i,field) in featureLabels.enumerated() {field.stringValue=features[i]}
+        mandatory.stringValue=t("Отсутствующие обязательные компоненты устанавливаются автоматически.","Missing required components are installed automatically.")
+        optional.stringValue=t("Дополнительные приложения","Optional applications")
+        thonny.title=t("Thonny — изучение Python (~0,3–0,5 ГБ)","Thonny — learn Python (~0.3–0.5 GB)")
+        vscode.title=t("VS Code — программирование (~0,5–1 ГБ)","VS Code — coding (~0.5–1 GB)")
         let need = (is4B ? 26 : 24) - (selectedImage == 0 ? 2 : 0) + ((expanded ? vscode.state == .on : defaultVSCode) ? 1 : 0)
         disk.stringValue = t("Свободно: \(freeGiB) ГиБ   /   Рекомендуется: \(need) ГиБ",
                              "Available: \(freeGiB) GiB   /   Recommended: \(need) GiB")
         detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Прогресс — в этом окне. macOS покажет стандартное окно подтверждения администратора.",
                                "Sizes are estimates including caches and temporary files. Progress appears here. macOS will show its standard administrator authorization dialog.")
         if existing {
-            disk.stringValue = t("Свободно: \(freeGiB) ГиБ • проверка компонентов перед обновлением", "Available: \(freeGiB) GiB • checking installed components before update")
-            detail.stringValue = t("Обнаружена предыдущая установка. Точный запас и версии будут проверены после системного пароля.", "Previous installation detected. Additional space and versions are checked after administrator approval.")
+            disk.stringValue = t("Свободно: \(freeGiB) ГиБ", "Available: \(freeGiB) GiB")
+            detail.stringValue = t("Существующие данные и исправные компоненты сохраняются. Место для обновления проверяется после подтверждения.", "Existing data and working components are retained. Update space is checked after authorization.")
         }
         if is4B && ramGiB < 16 {
             detail.stringValue = t("Для Qwen3.5 4B рекомендуется 16 ГБ RAM. На 8 ГБ возможны зависания и медленные ответы. Лучше выбрать 2B.", "Qwen3.5 4B recommends 16 GB RAM. On 8 GB it may be slow or freeze. Consider 2B.")
@@ -229,6 +358,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.isEnabled = (existing || freeGiB >= need) && !demo
         if demo { install.isEnabled = true }
         disk.textColor = existing || freeGiB >= need ? .labelColor : .systemRed
+        layoutInstaller(expanded:expanded)
     }
 
     func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
@@ -242,7 +372,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             alert.informativeText = t("На вашем Mac \(ramGiB) ГБ RAM. Модель 2B будет экономнее. Продолжить с 4B?", "Your Mac has \(ramGiB) GB RAM. The 2B model is lighter. Continue with 4B?")
             alert.addButton(withTitle: t("Выбрать 2B", "Choose 2B"))
             alert.addButton(withTitle: t("Всё равно установить 4B", "Install 4B anyway"))
-            if alert.runModal() == .alertFirstButtonReturn { modelMenu.selectItem(at: existing ? 1 : 0); refresh(); return }
+            if alert.runModal() == .alertFirstButtonReturn { modelChoice="2B"; refresh(); return }
         }
         guard let resources = Bundle.main.resourceURL else { return }
         var apps = [String]()
@@ -342,6 +472,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         progressAction.title = t("Назад", "Back"); progressAction.target = self; progressAction.action = #selector(progressDone)
         progressAction.isEnabled = !running; progressAction.bezelStyle = .rounded
         add(progressAction, 490, 35, 198, 42)
+        window.setContentSize(NSSize(width:720,height:610));window.center()
         progressView = v; window.contentView = v
     }
 
@@ -456,7 +587,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progressAction.isEnabled = true
             if rc != 0 {
                 let log = read("install.log") ?? t("Системная авторизация отменена или журнал недоступен.", "Authorization cancelled or log unavailable.")
-                diagnosticText = "StudyTutor 0.8.8 • Stage \(currentStage) • Exit \(rc)\n" + log
+                diagnosticText = "StudyTutor 0.8.9 • Stage \(currentStage) • Exit \(rc)\n" + log
                 // Keep diagnostics locally, never upload them automatically.
                 let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/StudyTutor")
                 do {
