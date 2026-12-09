@@ -37,6 +37,12 @@ for account in _studytutor _studywebui; do
 done
 sudo install -d -o root -g wheel -m 755 "$BASE/services"
 clang -O2 -Wall -Wextra macos/StudyTutorControl.c -o "$WORK/studytutor-control"
+/usr/bin/codesign --force --sign - "$WORK/studytutor-control"
+cp macos/Control.plist "$WORK/Control.plist"
+# Simulate a downloaded archive: both resources carry the quarantine flag.
+for file in "$WORK/studytutor-control" "$WORK/Control.plist"; do
+ /usr/bin/xattr -w com.apple.quarantine '0081;00000000;StudyTutorCI;' "$file"
+done
 sudo install -o root -g wheel -m 755 "$WORK/studytutor-control" "$CTL"
 for label in tech.studytutor.local tech.studytutor.webui; do
  account=_studytutor
@@ -53,8 +59,28 @@ for label in tech.studytutor.local tech.studytutor.webui; do
 EOF
  sudo install -o root -g wheel -m 644 "$WORK/job.plist" "$BASE/services/$label.plist"
 done
-control_register "$WORK/studytutor-control" macos/Control.plist
+control_register "$WORK/studytutor-control" "$WORK/Control.plist"
 [[ $("$CTL" status) == stopped\ * ]]
+# Also exercise explicitly contaminated destinations, independent of whether
+# this particular macOS install(1) copies extended attributes.
+control_quiesce
+for file in "$CTL" "$PLIST"; do
+ sudo /usr/bin/xattr -w com.apple.quarantine '0081;00000000;StudyTutorCI;' "$file"
+done
+sudo /usr/bin/xattr -w tech.studytutor.ci preserved "$PLIST"
+control_prepare_installed_files
+for file in "$CTL" "$PLIST"; do
+ if sudo /usr/bin/xattr -p com.apple.quarantine "$file" >/dev/null 2>&1; then
+  echo "Quarantine remains on installed file: $file"; exit 1
+ fi
+done
+[[ $(sudo /usr/bin/xattr -p tech.studytutor.ci "$PLIST") == preserved ]]
+for file in "$WORK/studytutor-control" "$WORK/Control.plist"; do
+ /usr/bin/xattr -p com.apple.quarantine "$file" >/dev/null
+done
+sudo /bin/launchctl bootstrap system "$PLIST"
+[[ $("$CTL" status) == stopped\ * ]]
+echo 'Downloaded controller quarantine recovery verified; source and unrelated attributes preserved'
 # Unprivileged session control, not sudo.
 "$CTL" start
 sleep 2
@@ -69,7 +95,7 @@ if "$CTL" arbitrary; then echo "Unexpected command accepted"; exit 1; fi
 ! pgrep -u _studywebui
 # Upgrade an installed controller while both worker jobs remain loaded.
 "$CTL" start
-control_register "$WORK/studytutor-control" macos/Control.plist
+control_register "$WORK/studytutor-control" "$WORK/Control.plist"
 [[ $("$CTL" status) == running\ * ]]
 # Reproduce abandoned socket pathnames from an interrupted installation.
 control_quiesce
@@ -81,7 +107,7 @@ for path in sys.argv[1:]:
         s.bind(path)
 PY
 [[ -S "$CONTROL_SOCKET" && -S "$BASE/control.sock" ]]
-control_register "$WORK/studytutor-control" macos/Control.plist
+control_register "$WORK/studytutor-control" "$WORK/Control.plist"
 [[ $("$CTL" status) == running\ * ]]
 [[ ! -e "$BASE/control.sock" ]]
 # Regular files are never deleted as stale endpoints.
@@ -90,11 +116,11 @@ sudo /usr/bin/touch "$CONTROL_SOCKET"
 if control_quiesce; then echo 'Unexpected regular file accepted'; exit 1; fi
 [[ -f "$CONTROL_SOCKET" ]]
 sudo /bin/rm "$CONTROL_SOCKET"
-control_register "$WORK/studytutor-control" macos/Control.plist
+control_register "$WORK/studytutor-control" "$WORK/Control.plist"
 "$CTL" stop
 echo 'Controller upgrade, stale socket recovery and non-socket protection verified'
 sudo "$CTL" --auto-on
-control_register "$WORK/studytutor-control" macos/Control.plist
+control_register "$WORK/studytutor-control" "$WORK/Control.plist"
 for i in {1..15}; do if [[ $("$CTL" status 2>/dev/null || true) == running\ * ]]; then break; fi; sleep 1; done
 [[ $("$CTL" status) == running\ *\ 1 ]]
 sudo "$CTL" --auto-off

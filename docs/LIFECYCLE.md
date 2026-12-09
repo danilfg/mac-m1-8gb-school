@@ -19,3 +19,6 @@
 
 ## Controller upgrade recovery (0.8.7)
 The installer verifies the previous controller is unloaded before replacing it. It cleans only fixed Unix socket endpoints, rejecting regular files and symlinks. The new socket resides in /var/run. Registration retries include launchd diagnostics; worker definitions and models are kept if registration fails. CI exercises upgrading a live controller and recovering abandoned socket pathnames.
+
+## Download quarantine (0.8.8)
+Downloaded ZIP resources can carry `com.apple.quarantine` into the installed launch daemon plist and controller. After administrator authorization, the installer verifies the packaged and installed controller code signatures and plist syntax, and removes only that attribute from the two fixed installed controller files. It does not change Gatekeeper settings or the original downloaded app. CI explicitly tests quarantined source resources and installed files. Ad-hoc code signing checks integrity, not developer identity; Developer ID signing/notarization is not yet configured.

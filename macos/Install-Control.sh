@@ -43,12 +43,39 @@ control_quiesce() {
  done
 }
 
+# The administrator has already authorized installation of this app.
+# macOS install(1) can preserve the download quarantine on its own helper
+# and plist. Normalize ONLY those installed files, never the source bundle,
+# other downloads, models or global Gatekeeper settings.
+control_prepare_installed_files() {
+ local path attrs
+ for path in "$CONTROL_BASE/studytutor-control" "$CONTROL_PLIST"; do
+  if sudo test -L "$path" || ! sudo test -f "$path"; then
+   echo "Invalid installed controller file: $path" >&2; return 1
+  fi
+  attrs=$(sudo /usr/bin/xattr "$path") || return 1
+  if printf '%s\n' "$attrs" | /usr/bin/grep -qx 'com.apple.quarantine'; then
+   echo "Normalizing download quarantine on authorized controller file: $path"
+   sudo /usr/bin/xattr -d com.apple.quarantine "$path" || return 1
+  fi
+  attrs=$(sudo /usr/bin/xattr "$path") || return 1
+  if printf '%s\n' "$attrs" | /usr/bin/grep -qx 'com.apple.quarantine'; then
+   echo "Controller quarantine remains: $path" >&2; return 1
+  fi
+ done
+ /usr/bin/codesign --verify --strict "$CONTROL_BASE/studytutor-control" || return 1
+ /usr/bin/plutil -lint "$CONTROL_PLIST" || return 1
+}
+
 control_register() {
  local binary="$1" plist="$2" attempt i
+ # Verify the packaged executable before authorizing its installed copy.
+ /usr/bin/codesign --verify --strict "$binary" || return 1
+ /usr/bin/plutil -lint "$plist" || return 1
  control_quiesce || return 1
  sudo /usr/bin/install -o root -g wheel -m 755 "$binary" "$CONTROL_BASE/studytutor-control" || return 1
  sudo /usr/bin/install -o root -g wheel -m 644 "$plist" "$CONTROL_PLIST" || return 1
- /usr/bin/plutil -lint "$CONTROL_PLIST" || return 1
+ control_prepare_installed_files || return 1
  sudo /bin/launchctl enable "system/$CONTROL_LABEL" || return 1
  for attempt in 1 2 3; do
   echo "Registering StudyTutor controller (attempt $attempt/3)"
