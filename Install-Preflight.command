@@ -1,5 +1,5 @@
 #!/bin/bash
-STUDYTUTOR_VERSION=0.8.7
+STUDYTUTOR_VERSION=0.8.8
 WEBUI_VERSION=0.13.5
 # Never ask Homebrew questions on stdin. The native wizard uses SecurityAgent.
 export HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1

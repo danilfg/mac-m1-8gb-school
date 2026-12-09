@@ -25,6 +25,18 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var existing = false
     var advanced = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     var inventoryText = NSTextView()
+    var autoSummary = NSTextField(wrappingLabelWithString: "")
+    var updateTools = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    var updateModels = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    var defaultThonny = true
+    var defaultVSCode = false
+    static func automaticProfile(_ ram: Int) -> String { ram >= 16 ? "4B" : "2B" }
+    var selectedProfile: String {
+        guard advanced.state == .on else { return Self.automaticProfile(ramGiB) }
+        let index = modelMenu.indexOfSelectedItem
+        return existing && index == 0 ? "AUTO" : (index == (existing ? 2 : 1) ? "4B" : "2B")
+    }
+    var selectedImage: Int { advanced.state == .on ? imageChoice : 2 }
     struct DownloadState: Decodable {
         let name: String
         let phase: String
@@ -74,7 +86,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.8.7" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.8.8" {
             openDesktop()
             return
         }
@@ -115,10 +127,21 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if existing, let mode = try? String(contentsOfFile: base + "image-mode", encoding: .utf8) { imageChoice = ["ocr","vision","hybrid"].firstIndex(of: mode.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 2 }
         label(mandatory, 13); add(mandatory, 32, 337, 650, 53)
         label(optional, 14, .semibold); add(optional, 32, 308, 650, 25)
-        thonny.state = !existing || FileManager.default.fileExists(atPath: "/Applications/Thonny.app") ? .on : .off
-        vscode.state = existing && FileManager.default.fileExists(atPath: "/Applications/Visual Studio Code.app") ? .on : .off
-        thonny.target = self; thonny.action = #selector(changed); add(thonny, 32, 276, 650, 28)
-        vscode.target = self; vscode.action = #selector(changed); add(vscode, 32, 243, 650, 28)
+        defaultThonny = !existing || FileManager.default.fileExists(atPath: "/Applications/Thonny.app")
+        defaultVSCode = existing && FileManager.default.fileExists(atPath: "/Applications/Visual Studio Code.app")
+        thonny.state = defaultThonny ? .on : .off
+        vscode.state = defaultVSCode ? .on : .off
+        thonny.target = self; thonny.action = #selector(changed); add(thonny, 32, 276, 330, 28)
+        vscode.target = self; vscode.action = #selector(changed); add(vscode, 365, 276, 325, 28)
+        updateTools.target=self;updateTools.action = #selector(changed);add(updateTools,32,243,330,28)
+        updateModels.target=self;updateModels.action = #selector(changed);add(updateModels,365,243,325,28)
+        updateModels.state = .on
+        label(autoSummary, 17);add(autoSummary,32,315,650,130)
+        // Populate selection once before refresh so the first advanced view starts
+        // at the hardware recommendation, even on an existing installation.
+        if existing {modelMenu.addItem(withTitle:"Keep")}
+        modelMenu.addItems(withTitles:["2B","4B"])
+        modelMenu.selectItem(at:(existing ? 1 : 0)+(Self.automaticProfile(ramGiB)=="4B" ? 1 : 0))
         let separator = NSBox(frame: NSRect(x: 32, y: 222, width: 650, height: 1))
         separator.boxType = .separator; content.addSubview(separator)
         label(disk, 19, .semibold); add(disk, 32, 157, 650, 57)
@@ -127,7 +150,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         install.bezelStyle = .rounded; install.controlSize = .large
         install.target = self; install.action = #selector(beginInstall)
         install.keyEquivalent = "\r"; add(install, 457, 31, 225, 42)
-        let version = NSTextField(labelWithString: "StudyTutor 0.8.7 • Apple Silicon")
+        let version = NSTextField(labelWithString: "StudyTutor 0.8.8 • Apple Silicon")
         version.textColor = .secondaryLabelColor; version.font = .systemFont(ofSize: 12); add(version, 32, 42, 390, 22)
         refresh()
         window.center(); window.makeKeyAndOrderFront(nil)
@@ -139,8 +162,10 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 self.capture(folder, "01-installer-ru.png")
                 self.languageMenu.selectItem(at: 1); self.changed()
-                self.modelMenu.selectItem(at: 1); self.vscode.state = .on; self.refresh()
+                self.ramGiB = 16; self.refresh()
                 self.capture(folder, "02-installer-en.png")
+                self.advanced.state = .on;self.modelMenu.selectItem(at:1);self.vscode.state = .on;self.refresh()
+                self.capture(folder, "04-installer-advanced-en.png")
                 self.showProgress()
                 self.language = "ru"
                 self.showProgress()
@@ -169,18 +194,25 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if existing { modelMenu.addItem(withTitle: t("Текущая модель — сохранить", "Keep current model")) }
         modelMenu.addItems(withTitles: [t("2B — экономная · ~1,3 ГБ", "2B — lightweight · ~1.3 GB"), t("4B — ~2,8 ГБ · RAM от 16 ГБ", "4B — ~2.8 GB · 16 GB RAM recommended")])
         modelMenu.selectItem(at: min(selected, existing ? 2 : 1))
-        let is4B = selected == (existing ? 2 : 1)
+        let is4B = selectedProfile == "4B"
         imageLabel.stringValue = t("Анализ фото", "Photo analysis")
         imageMenu.removeAllItems()
         imageMenu.addItems(withTitles: [t("Экономичный — нейросетевое OCR", "Lightweight — neural OCR"), t("Интеллектуальный — Qwen Vision", "Intelligent — Qwen Vision"), t("Комбинированный — OCR + Vision", "Combined — OCR + Vision")])
         imageMenu.selectItem(at: imageChoice)
-        advanced.title = t("Расширенная установка — обновление зависимостей и моделей", "Advanced setup — update dependencies and models")
+        advanced.title = t("Расширенная настройка установки", "Advanced installation settings")
+        updateTools.title = t("Обновить Homebrew и IDE", "Update Homebrew and IDEs")
+        updateModels.title = t("Проверить обновления моделей", "Check model updates")
+        let expanded = advanced.state == .on
+        for view in [modelLabel as NSView,modelMenu,imageLabel,imageMenu,mandatory,optional,thonny,vscode,updateTools,updateModels] { view.isHidden = !expanded }
+        autoSummary.isHidden = expanded
+        autoSummary.stringValue = t("Автоматически подобрано для вашего Mac\nQwen3.5 \(Self.automaticProfile(ramGiB)) • \(ramGiB) ГБ RAM\nФото, PDF, голосовой ввод и безопасный чат включены.",
+                                    "Automatically selected for your Mac\nQwen3.5 \(Self.automaticProfile(ramGiB)) • \(ramGiB) GB RAM\nPhoto analysis, PDFs, voice input and moderated chat included.")
         mandatory.stringValue = t("Обязательные компоненты\nOpen WebUI • llama.cpp • Qwen3Guard (~0,5 ГБ)\nПоиск по PDF • нейросетевое OCR • Qwen Vision",
                                   "Required components\nOpen WebUI • llama.cpp • Qwen3Guard (~0.5 GB)\nPDF search • neural OCR • Qwen Vision")
         optional.stringValue = t("Дополнительные приложения", "Optional applications")
         thonny.title = t("Thonny — изучение Python · ~0,3–0,5 ГБ", "Thonny — learn Python · ~0.3–0.5 GB")
         vscode.title = t("VS Code — программирование · ~0,5–1 ГБ", "VS Code — coding · ~0.5–1 GB")
-        let need = (is4B ? 26 : 24) - (imageChoice == 0 ? 2 : 0) + (vscode.state == .on ? 1 : 0)
+        let need = (is4B ? 26 : 24) - (selectedImage == 0 ? 2 : 0) + ((expanded ? vscode.state == .on : defaultVSCode) ? 1 : 0)
         disk.stringValue = t("Свободно: \(freeGiB) ГиБ   /   Рекомендуется: \(need) ГиБ",
                              "Available: \(freeGiB) GiB   /   Recommended: \(need) GiB")
         detail.stringValue = t("Размеры ориентировочные, запас включает кэш и временные файлы. Прогресс — в этом окне. macOS покажет стандартное окно подтверждения администратора.",
@@ -203,7 +235,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func beginInstall() {
         if demo { return }
-        if modelMenu.indexOfSelectedItem == (existing ? 2 : 1) && ramGiB < 16 {
+        if selectedProfile == "4B" && ramGiB < 16 {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = t("Рекомендуется 16 ГБ RAM для 4B", "16 GB RAM recommended for 4B")
@@ -214,12 +246,15 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         guard let resources = Bundle.main.resourceURL else { return }
         var apps = [String]()
-        if thonny.state == .on { apps.append("thonny") }
-        if vscode.state == .on { apps.append("visual-studio-code") }
-        let index = modelMenu.indexOfSelectedItem
-        let profile = existing && index == 0 ? "AUTO" : (index == (existing ? 2 : 1) ? "4B" : "2B")
+        let expanded = advanced.state == .on
+        if expanded ? thonny.state == .on : defaultThonny { apps.append("thonny") }
+        if expanded ? vscode.state == .on : defaultVSCode { apps.append("visual-studio-code") }
+        let profile = selectedProfile
+        var updates = [String]()
+        if expanded && updateTools.state == .on {updates.append("Homebrew")}
+        if expanded && updateModels.state == .on {updates.append("GGUF")}
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("StudyTutor-\(UUID().uuidString)", isDirectory: true)
-        let command = "umask 022; TUTOR_GUI_AUTHORIZED=1 TUTOR_INSTALL_USER=\(quote(NSUserName())) HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_IMAGE_MODE=\(["ocr","vision","hybrid"][imageChoice]) TUTOR_ADVANCED=\(advanced.state == .on ? 1 : 0) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path)) </dev/null > \(quote(dir.appendingPathComponent("install.log").path)) 2>&1"
+        let command = "umask 022; TUTOR_GUI_AUTHORIZED=1 TUTOR_INSTALL_USER=\(quote(NSUserName())) HOMEBREW_NO_ASK=1 NONINTERACTIVE=1 TUTOR_LANG=\(quote(language)) TUTOR_PROFILE=\(quote(profile)) TUTOR_APPS=\(quote(apps.joined(separator: " "))) TUTOR_IMAGE_MODE=\(["ocr","vision","hybrid"][selectedImage]) TUTOR_ADVANCED=\(expanded ? 1 : 0) TUTOR_UPDATE_CHOICES=\(quote(updates.joined(separator:" "))) TUTOR_CONFIRMED=1 TUTOR_PROGRESS_DIR=\(quote(dir.path)) TUTOR_APP_BUNDLE=\(quote(Bundle.main.bundleURL.path)) /bin/bash \(quote(resources.appendingPathComponent("Install.command").path)) </dev/null > \(quote(dir.appendingPathComponent("install.log").path)) 2>&1"
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             progressDir = dir
@@ -421,7 +456,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progressAction.isEnabled = true
             if rc != 0 {
                 let log = read("install.log") ?? t("Системная авторизация отменена или журнал недоступен.", "Authorization cancelled or log unavailable.")
-                diagnosticText = "StudyTutor 0.8.7 • Stage \(currentStage) • Exit \(rc)\n" + log
+                diagnosticText = "StudyTutor 0.8.8 • Stage \(currentStage) • Exit \(rc)\n" + log
                 // Keep diagnostics locally, never upload them automatically.
                 let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/StudyTutor")
                 do {
@@ -506,6 +541,14 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } catch { fputs("Screenshot failed: \(error)\n", stderr); exit(2) }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { desktop == nil && !installSucceeded }
+}
+if CommandLine.arguments.contains("--self-test-install-policy") {
+    precondition(Wizard.automaticProfile(8)=="2B")
+    precondition(Wizard.automaticProfile(12)=="2B")
+    precondition(Wizard.automaticProfile(16)=="4B")
+    precondition(Wizard.automaticProfile(32)=="4B")
+    print("macOS automatic model policy verified")
+    exit(0)
 }
 let app = NSApplication.shared
 let delegate = Wizard()

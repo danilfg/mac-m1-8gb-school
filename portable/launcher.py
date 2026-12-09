@@ -49,17 +49,21 @@ def ram_gib():
     except Exception:pass
     return None
 
+def automatic_profile(memory):
+    return "4B" if memory is not None and memory>=16 else "2B"
+
+def effective_settings(memory, advanced, profile, image_mode, extras, defaults, update_models):
+    if not advanced:
+        return automatic_profile(memory),"hybrid",defaults,True
+    return profile,image_mode,extras,update_models
+
 class Wizard:
     def __init__(self,root):
         self.root=root
         self.lang=tk.StringVar(value="Русский")
         self.memory=ram_gib()
         self.existing=IS_WIN and (windows_native.ROOT/"installed").is_file()
-        current=""
-        if self.existing:
-            try:current=(windows_native.ROOT/"model-name").read_text().strip()
-            except OSError:pass
-        self.profile=tk.StringVar(value="4B" if current=="qwen-4B.gguf" or (not self.existing and self.memory and self.memory>=16) else "2B")
+        self.profile=tk.StringVar(value=automatic_profile(self.memory))
         self.image_mode=tk.StringVar(value="hybrid")
         if self.existing:
             try:
@@ -68,13 +72,14 @@ class Wizard:
             except OSError:pass
         self.advanced=tk.BooleanVar(value=False)
         self.update_models=tk.BooleanVar(value=True)
-        self.thonny=tk.BooleanVar(value=True)
-        self.vscode=tk.BooleanVar(value=False)
+        self.defaults=(not self.existing,False)
+        self.thonny=tk.BooleanVar(value=self.defaults[0])
+        self.vscode=tk.BooleanVar(value=self.defaults[1])
         self.email=tk.StringVar()
         self.password=tk.StringVar()
         self.events=queue.Queue()
         self.busy=False
-        root.title("StudyTutor 0.8.7")
+        root.title("StudyTutor 0.8.8")
         root.geometry("800x850")
         root.minsize(690,790)
         root.columnconfigure(0,weight=1);root.rowconfigure(0,weight=1)
@@ -88,21 +93,21 @@ class Wizard:
         self.language_menu=ttk.Combobox(self.frame,textvariable=self.lang,values=("Русский","English"),state="readonly",width=22)
         self.language_menu.grid(row=2,column=1,sticky="w");self.language_menu.bind("<<ComboboxSelected>>",lambda _:self.refresh())
         self.model_label=ttk.Label(self.frame);self.model_label.grid(row=3,column=0,sticky="w")
-        model_box=ttk.Frame(self.frame);model_box.grid(row=3,column=1,sticky="w")
+        model_box=ttk.Frame(self.frame);model_box.grid(row=3,column=1,sticky="w");self.model_box=model_box
         self.models=[]
         for value in ("2B","4B"):
             btn=ttk.Radiobutton(model_box,text=value,variable=self.profile,value=value,command=self.refresh);btn.pack(side="left",padx=(0,12));self.models.append(btn)
-        photo=ttk.Frame(self.frame);photo.grid(row=4,column=0,columnspan=2,sticky="ew",pady=4)
+        photo=ttk.Frame(self.frame);photo.grid(row=4,column=0,columnspan=2,sticky="ew",pady=4);self.photo=photo
         self.mandatory=ttk.Label(photo,wraplength=680);self.mandatory.pack(anchor="w")
         choices=ttk.Frame(photo);choices.pack(anchor="w",pady=3)
         self.photo_label=ttk.Label(choices);self.photo_label.pack(side="left",padx=(0,12))
         self.photo_choices=[]
         for mode in ("ocr","vision","hybrid"):
             choice=ttk.Radiobutton(choices,variable=self.image_mode,value=mode,command=self.refresh);choice.pack(side="left",padx=(0,10));self.photo_choices.append(choice)
-        extras=ttk.Frame(self.frame);extras.grid(row=5,column=0,columnspan=2,sticky="w")
+        extras=ttk.Frame(self.frame);extras.grid(row=5,column=0,columnspan=2,sticky="w");self.extras=extras
         self.thonny_box=ttk.Checkbutton(extras,variable=self.thonny,command=self.refresh);self.thonny_box.pack(side="left",padx=(0,16))
         self.vscode_box=ttk.Checkbutton(extras,variable=self.vscode,command=self.refresh);self.vscode_box.pack(side="left")
-        self.advanced_box=ttk.Checkbutton(extras,variable=self.advanced,command=self.refresh);self.advanced_box.pack(side="left",padx=(12,0))
+        self.auto_summary=ttk.Label(self.frame,wraplength=680,justify="left");self.auto_summary.grid(row=3,column=0,columnspan=2,sticky="w",pady=12)
         self.models_update_box=ttk.Checkbutton(model_box,variable=self.update_models,command=self.refresh)
         self.email_label=ttk.Label(self.frame);self.email_label.grid(row=6,column=0,sticky="w",pady=(14,4))
         self.email_entry=ttk.Entry(self.frame,textvariable=self.email);self.email_entry.grid(row=6,column=1,sticky="ew",pady=(14,4))
@@ -115,13 +120,18 @@ class Wizard:
         self.notice=ttk.Label(self.frame,wraplength=680);self.notice.grid(row=9,column=0,columnspan=2,sticky="w",pady=(0,10))
         self.log=tk.Text(self.frame,height=11,wrap="word",state="disabled");self.log.grid(row=10,column=0,columnspan=2,sticky="nsew")
         row=ttk.Frame(self.frame);row.grid(row=11,column=0,columnspan=2,sticky="ew",pady=(14,0))
+        self.advanced_box=ttk.Checkbutton(row,variable=self.advanced,command=self.refresh);self.advanced_box.pack(side="left")
         self.open_btn=ttk.Button(row,command=self.open_chat);self.open_btn.pack(side="right",padx=(8,0))
         self.install_btn=ttk.Button(row,command=self.install);self.install_btn.pack(side="right")
         self.root.protocol("WM_DELETE_WINDOW",self.close)
         self.refresh();root.after(100,self.poll)
 
     def t(self,ru,en): return en if self.lang.get()=="English" else ru
-    def need(self): return windows_native.required_space(self.profile.get(),(self.thonny.get(),self.vscode.get()),update_models=(not self.advanced.get() or self.update_models.get()),image_mode=self.image_mode.get())
+    def settings(self):
+        return effective_settings(self.memory,self.advanced.get(),self.profile.get(),self.image_mode.get(),(self.thonny.get(),self.vscode.get()),self.defaults,self.update_models.get())
+    def need(self):
+        profile,image,extras,updates=self.settings()
+        return windows_native.required_space(profile,extras,update_models=updates,image_mode=image)
     def refresh(self):
         self.heading.configure(text=self.t("Установка ИИ-репетитора","Install StudyTutor"))
         hardware=platform.system()+" "+platform.machine()+" • "+str(self.memory or "?")+" GiB RAM • CPU"
@@ -132,15 +142,23 @@ class Wizard:
         for choice,label in zip(self.photo_choices,[self.t("Экономичный OCR","Lightweight OCR"),"Qwen Vision",self.t("OCR + Vision","OCR + Vision")]):choice.configure(text=label)
         self.models[0].configure(text=self.t("2B (~1,3 ГБ)","2B (~1.3 GB)"))
         self.models[1].configure(text=self.t("4B (~2,8 ГБ; RAM 16 ГБ)","4B (~2.8 GB; 16 GB RAM)"))
-        low=self.profile.get()=="4B" and (self.memory is None or self.memory<16)
+        low=self.settings()[0]=="4B" and (self.memory is None or self.memory<16)
         self.warning.configure(text=self.t("Для Qwen3.5 4B рекомендуется 16 ГБ RAM. На 8 ГБ возможны зависания, медленные ответы и подкачка. Лучше выбрать 2B.","Qwen3.5 4B recommends 16 GB RAM. With 8 GB it may be slow or freeze. Choose 2B for better stability.") if low else "")
         self.mandatory.configure(text=self.t("Автоматически: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, нейросетевое OCR, Qwen Vision, PDF. Docker не нужен.","Automatic: Python, Open WebUI, llama.cpp (CPU), Qwen3Guard, neural OCR, Qwen Vision, PDF. No Docker required."))
         self.thonny_box.configure(text=self.t("Thonny — изучение Python","Thonny — learn Python"))
         self.vscode_box.configure(text="VS Code")
-        self.advanced_box.configure(text=self.t("Расширенная установка","Advanced setup"))
-        self.models_update_box.configure(text=self.t("Обновлять GGUF","Update GGUF"))
-        if self.advanced.get():self.models_update_box.pack(side="left")
-        else:self.models_update_box.pack_forget()
+        self.advanced_box.configure(text=self.t("Расширенная настройка установки","Advanced installation settings"))
+        self.models_update_box.configure(text=self.t("Обновлять модели","Update models"))
+        self.auto_summary.configure(text=self.t(f"Автоматически подобрано: Qwen3.5 {automatic_profile(self.memory)}\nФото, PDF, голосовой ввод и безопасный чат включены.",f"Automatically selected: Qwen3.5 {automatic_profile(self.memory)}\nPhoto analysis, PDFs, voice input and moderated chat included."))
+        for control in (self.model_label,self.model_box,self.photo,self.extras):
+            if self.advanced.get():control.grid()
+            else:control.grid_remove()
+        if self.advanced.get():
+            self.auto_summary.grid_remove()
+            self.models_update_box.pack(side="left")
+        else:
+            self.auto_summary.grid()
+            self.models_update_box.pack_forget()
         if self.existing:
             self.email_entry.configure(state="disabled");self.password_entry.configure(state="disabled")
             self.heading.configure(text=self.t("Обновление ИИ-репетитора","Update StudyTutor"))
@@ -194,15 +212,15 @@ class Wizard:
             return
         if disk_gib()<self.need():
             messagebox.showerror("StudyTutor",self.t("Недостаточно места.","Not enough free disk space."));return
-        if self.profile.get()=="4B" and (self.memory is None or self.memory<16):
+        if self.settings()[0]=="4B" and (self.memory is None or self.memory<16):
             if not messagebox.askyesno("StudyTutor",self.t("Для 4B рекомендуется 16 ГБ RAM. На 8 ГБ лучше 2B. Всё равно установить 4B?","4B recommends 16 GB RAM. On 8 GB, 2B is preferable. Install 4B anyway?")):return
         email=self.email.get().strip(); password=self.password.get()
         if not self.existing and ("@" not in email or len(password)<12):
             messagebox.showerror("StudyTutor",self.t("Введите email и пароль от 12 символов для локального входа.","Enter a local login email and a password of at least 12 characters."));return
         lang="en" if self.lang.get()=="English" else "ru"
-        profile=self.profile.get();extras=(self.thonny.get(),self.vscode.get())
+        profile,image_mode,extras,update_models=self.settings()
         self.password.set("");self.busy=True;self.install_btn.configure(state="disabled")
-        threading.Thread(target=self.worker,args=(lang,profile,email,password,extras,not self.advanced.get() or self.update_models.get(),not self.advanced.get(),self.image_mode.get()),daemon=True).start()
+        threading.Thread(target=self.worker,args=(lang,profile,email,password,extras,update_models,not self.advanced.get(),image_mode),daemon=True).start()
 
     def worker(self,lang,profile,email,password,extras,update_models,check_release,image_mode):
         def log(s):self.events.put(("log",s.replace(password,"[redacted]") if password else s))
@@ -264,8 +282,10 @@ if __name__=="__main__":
                 x,y=root.winfo_rootx(),root.winfo_rooty()
                 ImageGrab.grab(bbox=(x,y,x+root.winfo_width(),y+root.winfo_height())).save(target/name)
             snap("01-portable-ru.png")
-            wizard.lang.set("English");wizard.profile.set("4B");wizard.memory=8;wizard.vscode.set(True);wizard.refresh()
+            wizard.lang.set("English");wizard.memory=16;wizard.refresh()
             snap("02-portable-en.png")
+            wizard.advanced.set(True);wizard.profile.set("4B");wizard.vscode.set(True);wizard.refresh()
+            snap("04-portable-advanced-en.png")
             root.destroy()
         root.after(1000,capture)
     root.mainloop()

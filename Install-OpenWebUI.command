@@ -57,7 +57,9 @@ fi
 for app in $CASKS; do [[ "$app" == thonny || "$app" == visual-studio-code ]] || exit 1; done
 progress 1 "$(tr_msg 'Проверка установленных компонентов' 'Checking installed components')"
 set_update_policy ordinary
-if [[ "${TUTOR_ADVANCED:-0}" == 1 ]] && [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
+if [[ "${TUTOR_ADVANCED:-0}" == 1 && "${TUTOR_UPDATE_CHOICES+x}" == x ]]; then
+ set_update_policy advanced "$TUTOR_UPDATE_CHOICES"
+elif [[ "${TUTOR_ADVANCED:-0}" == 1 ]] && [[ -f "$BASE/gateway.py" || -f "$BASE/tutor.py" || -d "$VENV" ]]; then
  installed_app=""
  if [[ -f '/Applications/ИИ-репетитор.app/Contents/Info.plist' ]]; then
   installed_app=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' '/Applications/ИИ-репетитор.app/Contents/Info.plist' 2>/dev/null || true)

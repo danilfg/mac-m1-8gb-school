@@ -21,8 +21,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>StudyTutor</string>
 <key>CFBundleDisplayName</key><string>StudyTutor</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.8.7</string>
-<key>CFBundleVersion</key><string>21</string>
+<key>CFBundleShortVersionString</key><string>0.8.8</string>
+<key>CFBundleVersion</key><string>22</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>CFBundleDevelopmentRegion</key><string>ru</string>
 <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
@@ -37,5 +37,6 @@ chmod +x "$APP"/Contents/Resources/*.command
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
+"$APP/Contents/MacOS/StudyTutor" --self-test-install-policy
 ditto -c -k --sequesterRsrc --keepParent "$APP" dist/StudyTutor-macOS-arm64.zip
 (cd dist && shasum -a 256 StudyTutor-macOS-arm64.zip > SHA256SUMS.txt)
