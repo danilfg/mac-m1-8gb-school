@@ -43,7 +43,7 @@ static int auto_enabled(void){return access(AUTO_PATH,F_OK)==0;}
 static int service_uid(uid_t uid){
     for(int i=0;i<2;i++){
         struct passwd *p=getpwnam(accounts[i]);
-        if(p && p->pw_uid==uid && uid>=400 && uid<500 &&
+        if(p && p->pw_uid==uid && uid>=450 && uid<500 &&
            !strcmp(p->pw_shell,"/usr/bin/false"))return 1;
     }
     return 0;

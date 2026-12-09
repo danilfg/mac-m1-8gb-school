@@ -16,6 +16,10 @@ class SchoolTests(unittest.TestCase):
     def test_chemistry(self):
         self.assertIn("2H2 + O2 → 2H2O",s.exact_answer("Уравняй H2 + O2 -> H2O"))
         self.assertIn("4Fe + 3O2 → 2Fe2O3",s.exact_answer("Balance Fe + O2 -> Fe2O3"))
+        self.assertIn("Ca(OH)2 + 2HCl → CaCl2 + 2H2O",s.exact_answer("Уравняй Ca(OH)2 + HCl -> CaCl2 + H2O"))
+        self.assertIn("x=5",s.exact_answer("Реши уравнение 3x+7=22"))
+        self.assertIn(r"\frac{4}{9}",s.exact_answer("Умножь 2/3 на 4/6"))
+        self.assertIn(r"\frac{4}{3}",s.exact_answer("Объясни, как сложить 2/3 и 4/6"))
         self.assertIsNone(s.exact_answer("Уравняй A + O2 -> H2O"))
     def test_exact_answer_still_moderated(self):
         body={"model":"studytutor","messages":[{"role":"user","content":"2/3 + 4/6"}]}

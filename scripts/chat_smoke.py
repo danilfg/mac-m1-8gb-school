@@ -45,4 +45,14 @@ with tempfile.TemporaryDirectory() as d:
     for q,expected in (("2/3 + 4/6",r"\frac{4}{3}"),("2/3 × 4/6",r"\frac{4}{9}"),("Уравняй H2 + O2 -> H2O","2H2 + O2 → 2H2O")):
         result=gateway.complete({"model":"studytutor","messages":[{"role":"user","content":q}]})
         assert expected in result, "Deterministic school exercise failed: "+q
+    # Curriculum smoke for factual/linguistic quality, rather than only
+    # verifying that the model returns any nonempty text.
+    for q,expected in (
+        ("Назови столицу Франции одним словом.",("париж",)),
+        ("Как называется часть слова перед корнем: приставка или предлог?",("пристав",)),
+        ("What is the Past Simple of go? Answer in one sentence.",("went",)),
+    ):
+        result=gateway.complete({"model":"studytutor","max_tokens":64,"messages":[{"role":"user","content":q}]})
+        assert result!=gateway.REFUSAL and all(x in result.lower() for x in expected), "Subject quality check failed: "+q
+        print("Subject check:",q,result,flush=True)
     print("Real chat and moderation passed",flush=True)

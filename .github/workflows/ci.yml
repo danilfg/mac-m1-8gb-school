@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: python -m py_compile tutor.py gateway.py webui_start.py
+      - run: python -m py_compile tutor.py gateway.py school_answers.py webui_start.py speech_model.py portable/windows_native.py portable/windows_desktop.py
       - run: python -m unittest discover -s tests -v
       - run: bash -n Install.command && bash -n Install-Backend.command && bash -n Install-OpenWebUI.command && bash -n Install-VSCode.command
       - run: node --check vscode/extension.js
@@ -23,3 +23,5 @@ jobs:
         run: |
           python -c "from pathlib import Path; s=Path('index.html').read_text(); Path('/tmp/studytutor-ui.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
           node --check /tmp/studytutor-ui.js
+          python -c "from pathlib import Path; s=Path('frontend/index.html').read_text(); Path('/tmp/studytutor-preview.js').write_text(s.split('<script>',1)[1].split('</script>',1)[0])"
+          node --check /tmp/studytutor-preview.js

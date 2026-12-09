@@ -282,7 +282,10 @@ def answer(data):
     evidence='\n'.join(s['title']+' — '+s['snippet'] for s in sources)
     if evidence and not guard_safe(evidence): sources=[]; evidence=''; note='Поисковые выдержки отклонены.'
     prompt=turn('system',SYSTEM)+turn('user',f'Режим: {mode}; действие: {task}\nВопрос:\n{question}\nПредыдущий диалог:\n{history}\nУчебник:\n{document}\nПоисковые выдержки:\n{evidence}')+'<|im_start|>assistant\n<think>\n\n</think>\n\n'
-    try: result=run_model('model.gguf',prompt,generation_budget(question,has_context=bool(history or document or query)))
+    try:
+        result=school_answers.exact_answer(question) if not query and not document else None
+        if result is None:result=run_model('model.gguf',prompt,generation_budget(question,has_context=bool(history or document or query)))
+        result=school_answers.finish_answer(result)
     except (OSError,subprocess.SubprocessError): raise RuntimeError('Модель недоступна.')
     if not result: raise RuntimeError('Пустой ответ модели.')
     # Never stream an unmoderated answer. Check overlapping chunks, then show only on success.
