@@ -15,7 +15,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var model2 = NSButton(radioButtonWithTitle:"",target:nil,action:nil)
     var model4 = NSButton(radioButtonWithTitle:"",target:nil,action:nil)
     var modelKeep = NSButton(radioButtonWithTitle:"",target:nil,action:nil)
-    var formCanvas = InstallerCanvas()
+    private var formCanvas = InstallerCanvas()
     var bodyScroll = NSScrollView()
     var logo = NSImageView()
     var autoModel = NSTextField(labelWithString:"")
@@ -199,7 +199,8 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.capture(folder, "02-installer-en.png")
                 self.existing=true;self.ramGiB=32;self.advanced.state = .on;self.vscode.state = .on;self.changed()
                 precondition(self.selectedProfile=="4B" && self.model4.state == .on && self.autoModel.isHidden)
-                precondition(self.content.bounds.height>compactHeight && !self.modelKeep.isHidden)
+                precondition(self.formCanvas.bounds.height>self.normalBodyHeight && !self.modelKeep.isHidden)
+                precondition(self.content.bounds.height>=compactHeight)
                 self.capture(folder, "04-installer-advanced-en.png")
                 self.languageMenu.selectItem(at:0);self.changed()
                 self.capture(folder, "05-installer-advanced-ru.png")
@@ -233,13 +234,6 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             modelChoice=Self.automaticProfile(ramGiB);didExpand=true
         }
         refresh()
-    }
-
-    func resizeInstaller(_ width:CGFloat,_ height:CGFloat) {
-        if window.contentView?.bounds.size != NSSize(width:width,height:height) {
-            window.setContentSize(NSSize(width:width,height:height))
-            window.center()
-        }
     }
 
     func layoutInstaller(expanded:Bool) {
