@@ -23,7 +23,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var featureLabels = [NSTextField]()
     var photoDetail = NSTextField(wrappingLabelWithString:"")
     var updatesLabel = NSTextField(labelWithString:"")
-    var versionLabel = NSTextField(labelWithString:"StudyTutor 0.8.9 • Apple Silicon")
+    var versionLabel = NSTextField(labelWithString:"StudyTutor 0.8.12 • Apple Silicon")
     var rules = [NSBox]()
     var footerRule = NSBox()
     var lastExpanded: Bool?
@@ -107,7 +107,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let base = "/Library/Application Support/StudyTutor/"
         existing = !demo && ["installed", "gateway.py", "tutor.py", "webui-venv"].contains { FileManager.default.fileExists(atPath: base + $0) }
         let installedVersion = (try? String(contentsOfFile: base + "installed", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !demo && !args.contains("--setup") && installedVersion == "0.8.9" {
+        if !demo && !args.contains("--setup") && installedVersion == "0.8.12" {
             openDesktop()
             return
         }
@@ -581,7 +581,7 @@ final class Wizard: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progressAction.isEnabled = true
             if rc != 0 {
                 let log = read("install.log") ?? t("Системная авторизация отменена или журнал недоступен.", "Authorization cancelled or log unavailable.")
-                diagnosticText = "StudyTutor 0.8.9 • Stage \(currentStage) • Exit \(rc)\n" + log
+                diagnosticText = "StudyTutor 0.8.12 • Stage \(currentStage) • Exit \(rc)\n" + log
                 // Keep diagnostics locally, never upload them automatically.
                 let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/StudyTutor")
                 do {

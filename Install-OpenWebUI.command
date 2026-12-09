@@ -112,6 +112,13 @@ progress 1 "$(tr_msg 'Шлюз, модели и IDE' 'Gateway, models and IDEs')
 # Stop the old controller during installation so a concurrent desktop action
 # cannot restart services while their executable files are being replaced.
 if [[ -f ./Install-Control.sh ]]; then
+ # An update can be launched directly after the old UI failed to quit.
+ # Use the NEW fixed controller to stop any live or orphaned workers first.
+ if sudo test -d "$BASE" && [[ -x ./studytutor-control && -f ./Control.plist ]] &&
+    { sudo test -f "$BASE/studytutor-control" || sudo /bin/launchctl print system/tech.studytutor.local >/dev/null 2>&1 || sudo /bin/launchctl print system/tech.studytutor.webui >/dev/null 2>&1; }; then
+  control_register ./studytutor-control ./Control.plist
+  "$BASE/studytutor-control" stop
+ fi
  control_quiesce
 else
  sudo launchctl bootout system/tech.studytutor.control 2>/dev/null || true

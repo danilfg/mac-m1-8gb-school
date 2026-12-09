@@ -28,6 +28,11 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
     var loaded = false
     var auto = false
     var memory = 0
+    var gatewayVersion = "—"
+    var mainModel = "—"
+    var speechModel = "—"
+    var phase = "idle"
+    var version:String { Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "—" }
 
     init(language: String) {
         self.language = language
@@ -69,35 +74,19 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         web.allowsBackForwardNavigationGestures=true
         window=NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:760),
                         styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-        window.title="StudyTutor";window.minSize=NSSize(width:680,height:480)
+        window.title="StudyTutor "+version;window.minSize=NSSize(width:680,height:480)
         window.delegate=self;window.isReleasedWhenClosed=false
-        let box=NSView()
-        let bar=NSStackView()
-        bar.orientation = .horizontal;bar.alignment = .centerY;bar.spacing=12
-        let reload=NSButton(title:t("Обновить чат","Reload chat"),target:self,action:#selector(reloadChat))
-        let power=NSButton(title:t("Завершить","Quit"),target:self,action:#selector(quit))
-        status.font = .systemFont(ofSize:12,weight:.medium)
-        bar.addArrangedSubview(status);bar.addArrangedSubview(NSView());bar.addArrangedSubview(reload);bar.addArrangedSubview(power)
-        bar.translatesAutoresizingMaskIntoConstraints=false;web.translatesAutoresizingMaskIntoConstraints=false
-        box.addSubview(bar);box.addSubview(web)
-        NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo:box.leadingAnchor,constant:12),
-            bar.trailingAnchor.constraint(equalTo:box.trailingAnchor,constant:-12),
-            bar.topAnchor.constraint(equalTo:box.topAnchor,constant:8),
-            bar.heightAnchor.constraint(equalToConstant:34),
-            web.topAnchor.constraint(equalTo:bar.bottomAnchor,constant:5),
-            web.leadingAnchor.constraint(equalTo:box.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo:box.trailingAnchor),
-            web.bottomAnchor.constraint(equalTo:box.bottomAnchor)
-        ])
-        window.contentView=box;window.center()
+        window.contentView=web;window.center()
         tray=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
         tray.button?.image=NSImage(systemSymbolName:"graduationcap.fill",accessibilityDescription:"StudyTutor")
         let menu=NSMenu()
         menu.autoenablesItems=false
         stateItem=NSMenuItem(title:"StudyTutor",action:nil,keyEquivalent:"");stateItem.isEnabled=false;menu.addItem(stateItem)
         memoryItem=NSMenuItem(title:"",action:nil,keyEquivalent:"");memoryItem.isEnabled=false;menu.addItem(memoryItem)
-        menu.addItem(.separator());menu.addItem(item(t("Открыть чат","Open chat"),#selector(showChat)))
+        menu.addItem(.separator());menu.addItem(item(t("О программе","About StudyTutor"),#selector(about)))
+        menu.addItem(item(t("Открыть чат","Open chat"),#selector(showChat)))
+        menu.addItem(item(t("Обновить чат","Reload chat"),#selector(reloadChat)))
+        menu.addItem(item(t("Остановить генерацию","Stop generation"),#selector(cancelGeneration)))
         menu.addItem(item(t("Перезапустить службы","Restart services"),#selector(restart)))
         menu.addItem(.separator())
         backgroundItem=item(t("Работать в фоне при закрытии окна","Keep running when window closes"),#selector(toggleBackground));menu.addItem(backgroundItem)
@@ -111,8 +100,14 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         tray.menu=menu
         let main=NSMenu(), appItem=NSMenuItem(), editItem=NSMenuItem()
         main.addItem(appItem);main.addItem(editItem)
-        let appMenu=NSMenu()
+        let appMenu=NSMenu(title:"StudyTutor")
+        appMenu.addItem(item(t("О программе","About StudyTutor"),#selector(about)))
+        appMenu.addItem(.separator())
         appMenu.addItem(item(t("Открыть чат","Open chat"),#selector(showChat)))
+        appMenu.addItem(item(t("Обновить чат","Reload chat"),#selector(reloadChat),"r"))
+        appMenu.addItem(item(t("Остановить генерацию","Stop generation"),#selector(cancelGeneration),"."))
+        appMenu.addItem(item(t("Перезапустить службы","Restart services"),#selector(restart)))
+        appMenu.addItem(item(t("Обновление / восстановление","Update / repair"),#selector(update)))
         appMenu.addItem(item(t("Диагностика","Diagnostics"),#selector(diagnostics)))
         appMenu.addItem(.separator())
         appMenu.addItem(item(t("Завершить StudyTutor","Quit StudyTutor"),#selector(quit),"q"))
@@ -122,7 +117,7 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
             edit.addItem(NSMenuItem(title:title,action:NSSelectorFromString(action),keyEquivalent:key))
         }
         editItem.submenu=edit;NSApp.mainMenu=main
-        timer=Timer.scheduledTimer(withTimeInterval:5,repeats:true){[weak self] _ in self?.poll()}
+        timer=Timer.scheduledTimer(withTimeInterval:2,repeats:true){[weak self] _ in self?.poll()}
         window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
         refresh();start()
     }
@@ -132,8 +127,10 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         else if state=="running" {text=t("Службы запущены","Services running")}
         else if state=="stopped" {text=t("Службы остановлены","Services stopped")}
         else {text=t("Службы недоступны / не все остановлены","Services unavailable / partially running")}
-        status.stringValue=text+"  •  "+String(memory)+" MiB RSS"
-        stateItem.title=text;memoryItem.title=t("Память служб (RSS): ","Service memory (RSS): ")+String(memory)+" MiB"
+        let stages=["checking_input":t("Проверяю вопрос…","Checking question…"),"generating":t("Формирую ответ…","Generating answer…"),"checking_output":t("Проверяю ответ…","Checking answer…"),"displaying":t("Показываю ответ…","Displaying answer…")]
+        let activity=stages[phase] ?? text
+        window.title="StudyTutor "+version+(operation || phase != "idle" || state != "running" ? " — "+(operation ? text : activity) : "")
+        stateItem.title="StudyTutor "+version+" — "+activity;memoryItem.title=t("Память служб (RSS): ","Service memory (RSS): ")+String(memory)+" MiB"
         tray.button?.contentTintColor=state=="running" ? .systemGreen : .secondaryLabelColor
         backgroundItem.state=prefs.bool(forKey:"background") ? .on : .off
         idleItem.state=prefs.bool(forKey:"idleStop") ? .on : .off
@@ -155,6 +152,10 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
                 if ok && parts.count==3 {
                     self.state=String(parts[0])=="running" && !ready ? "partial" : String(parts[0]);self.memory=Int(parts[1]) ?? 0;self.auto=parts[2]=="1"
                 }else{self.state="unknown"}
+                self.gatewayVersion=gateway?["gateway_version"] as? String ?? "—"
+                self.mainModel=gateway?["main_model"] as? String ?? "—"
+                self.speechModel=gateway?["speech_model"] as? String ?? "—"
+                self.phase=gateway?["phase"] as? String ?? "idle"
                 self.refresh()
                 let minutes=max(1,self.prefs.object(forKey:"idleMinutes") as? Int ?? 10)
                 if self.state=="running",self.prefs.bool(forKey:"background"),self.prefs.bool(forKey:"idleStop"),let since=self.hiddenSince,
@@ -250,8 +251,20 @@ final class DesktopSession: NSObject, NSWindowDelegate, WKNavigationDelegate, WK
         p.arguments=["-e","on run argv","-e","do shell script (quoted form of (item 1 of argv) & \" \" & quoted form of (item 2 of argv)) with administrator privileges","-e","end run",base+"studytutor-control",arg]
         do{try p.run();p.waitUntilExit();poll()}catch{alert(t("Не удалось изменить автозапуск","Could not change autostart"),error.localizedDescription)}
     }
+    @objc func cancelGeneration(){
+        DispatchQueue.global(qos:.userInitiated).async {
+            let p=Process()
+            p.executableURL=URL(fileURLWithPath:"/usr/bin/curl")
+            p.arguments=["--noproxy","*","-fsS","--max-time","5","-H","Content-Type: application/json","-d","{}","http://127.0.0.1:8765/cancel"]
+            p.standardOutput=FileHandle.nullDevice;p.standardError=FileHandle.nullDevice
+            do{try p.run();p.waitUntilExit()}catch{}
+        }
+    }
+    @objc func about(){
+        alert("StudyTutor "+version,t("Версия шлюза: ","Gateway version: ")+gatewayVersion+"\n"+t("Основная модель: ","Main model: ")+mainModel+"\nWhisper: "+speechModel+"\n"+t("Оперативная память: ","RAM: ")+String(ProcessInfo.processInfo.physicalMemory/1073741824)+" GiB\n"+t("Интернет: выключен по умолчанию","Internet: off by default"))
+    }
     @objc func diagnostics(){
-        alert("StudyTutor",t("Состояние: ","State: ")+state+"\nRSS: \(memory) MiB\n"+t("RSS — приблизительная сумма резидентной памяти служб, без отдельного учёта GPU.","RSS is an approximate sum of resident service memory, not separate GPU usage.")+"\n"+t("Журналы установки: ~/Library/Logs/StudyTutor","Installer logs: ~/Library/Logs/StudyTutor"))
+        alert("StudyTutor "+version,t("Версия шлюза: ","Gateway version: ")+gatewayVersion+"\n"+t("Состояние: ","State: ")+state+"\nRSS: \(memory) MiB\n"+t("RSS — приблизительная сумма резидентной памяти служб, без отдельного учёта GPU.","RSS is an approximate sum of resident service memory, not separate GPU usage.")+"\n"+t("Журналы установки: ~/Library/Logs/StudyTutor","Installer logs: ~/Library/Logs/StudyTutor"))
     }
     @objc func update(){
         guard let script=Bundle.main.resourceURL?.appendingPathComponent("Update.command") else{return}

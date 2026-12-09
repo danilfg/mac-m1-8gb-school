@@ -43,7 +43,9 @@ def open_desktop():
     storage=Path(os.environ["LOCALAPPDATA"])/"StudyTutor"/"WebView"
     storage.mkdir(parents=True,exist_ok=True)
     # No JS bridge to native methods, and no external browser fallback.
-    window=webview.create_window("StudyTutor",html="<html><body style='font:18px sans-serif;padding:32px'>StudyTutor: starting…</body></html>",width=1100,height=760,min_size=(680,480))
+    try:version=(native.ROOT/"installed").read_text().strip()
+    except OSError:version="—"
+    window=webview.create_window("StudyTutor "+version,html="<html><body style='font:18px sans-serif;padding:32px'>StudyTutor: starting…</body></html>",width=1100,height=760,min_size=(680,480))
     lock=threading.Lock()
     state={"status":"starting","hidden":None,"quit":False,"allow_close":False}
     finished=threading.Event()
@@ -106,7 +108,15 @@ def open_desktop():
         m=Memory();m.length=ctypes.sizeof(m)
         if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):return f"{(m.total-m.available)//1048576} / {m.total//1048576} MiB"
         return "—"
-    def diagnostics(*_):dialog(t("Состояние: ","State: ")+state["status"]+"\n"+t("Оперативная память системы: ","System RAM: ")+usage())
+    def diagnostics(*_):dialog("StudyTutor "+version+"\n"+t("Состояние: ","State: ")+state["status"]+"\n"+t("Оперативная память системы: ","System RAM: ")+usage())
+    def about(*_):
+        try:
+            info=native.request("http://127.0.0.1:8765/health",timeout=2)
+        except Exception:info={}
+        dialog("StudyTutor "+version+"\nGateway: "+str(info.get("gateway_version","—"))+"\nLLM: "+str(info.get("main_model","—"))+"\nWhisper: "+str(info.get("speech_model","—"))+"\n"+t("RAM системы: ","System RAM: ")+usage())
+    def cancel(*_):
+        try:native.request("http://127.0.0.1:8765/cancel",b"{}",timeout=5)
+        except Exception as exc:dialog(exc)
     def monitor():
         while not finished.wait(5):
             if state["status"]=="running" and state["hidden"] and pref("IdleStop") and time.monotonic()-state["hidden"]>=60*pref("IdleMinutes",10):
@@ -118,12 +128,14 @@ def open_desktop():
     image=Image.new("RGBA",(64,64),(30,99,201,255))
     d=ImageDraw.Draw(image);d.polygon([(6,22),(32,9),(58,22),(32,35)],fill="white");d.rectangle((17,30,47,45),fill="white")
     M=pystray.MenuItem
-    def state_text(_):return "StudyTutor — "+state["status"]
+    def state_text(_):return "StudyTutor "+version+" — "+state["status"]
     def memory_text(_):return t("RAM системы: ","System RAM: ")+usage()
     idle_menu=pystray.Menu(*(M(str(n)+t(" мин"," min"),minutes(n),checked=lambda _,n=n:pref("IdleMinutes",10)==n,radio=True) for n in (1,5,10,15,30)))
     tray=pystray.Icon("StudyTutor",image,"StudyTutor",menu=pystray.Menu(
         M(state_text,None,enabled=False),M(memory_text,None,enabled=False),
         M(t("Открыть чат","Open chat"),show,default=True),
+        M(t("О программе","About StudyTutor"),about),
+        M(t("Остановить генерацию","Stop generation"),cancel),
         M(t("Перезапустить службы","Restart services"),restart),
         M(t("Работать в фоне","Keep running in background"),set_bg,checked=lambda _:bool(pref("Background"))),
         M(t("Остановить после бездействия (фон)","Stop after inactivity (background)"),set_idle,checked=lambda _:bool(pref("IdleStop"))),

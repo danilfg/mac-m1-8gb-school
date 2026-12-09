@@ -79,7 +79,7 @@ class Wizard:
         self.password=tk.StringVar()
         self.events=queue.Queue()
         self.busy=False
-        root.title("StudyTutor 0.8.9")
+        root.title("StudyTutor 0.8.12")
         root.geometry("800x850")
         root.minsize(690,790)
         root.columnconfigure(0,weight=1);root.rowconfigure(0,weight=1)
@@ -245,7 +245,7 @@ if __name__=="__main__":
     if not IS_WIN:
         raise SystemExit("This installer supports Windows x64 only. Use the native macOS app on Apple Silicon.")
     if "--self-test" in sys.argv:
-        resources=(BASE/"tutor.py",BASE/"gateway.py",BASE/"webui_start.py",BASE/"windows_service.py",BASE/"speech_model.py")
+        resources=(BASE/"tutor.py",BASE/"gateway.py",BASE/"school_answers.py",BASE/"webui_start.py",BASE/"windows_service.py",BASE/"speech_model.py")
         for path in resources:
             if not path.is_file(): raise SystemExit("Missing resource: "+str(path))
         import webview,pystray,windows_desktop

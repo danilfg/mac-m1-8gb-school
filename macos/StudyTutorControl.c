@@ -87,8 +87,8 @@ static int stop_workers(void){
         long rss=0;int a=loaded(0),b=loaded(1),count=process_info(&rss);
         if(!a&&!b&&count==0)return 1;
         if(i==10||i==30){for(int j=1;j>=0;j--)if(loaded(j))launch("bootout",j,0);}
-        if(!a&&!b&&i==12)signal_remaining(SIGTERM);
-        if(!a&&!b&&i==40)signal_remaining(SIGKILL);
+        if(!a&&!b&&i>=12&&i<40&&i%5==2)signal_remaining(SIGTERM);
+        if(!a&&!b&&i>=40&&i%5==0)signal_remaining(SIGKILL);
         usleep(500000);
     }
     return 0;

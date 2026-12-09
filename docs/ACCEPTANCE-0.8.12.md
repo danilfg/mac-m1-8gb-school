@@ -1,0 +1,21 @@
+# StudyTutor 0.8.12 — acceptance test (administrator)
+Record platform, app version, gateway version, active LLM, speech model, RAM. Use a new chat for each subject. Do not create a child account yet.
+- APP-01 Native window opens; title shows version.
+- APP-02 Quit via Cmd+Q; no remaining service processes; reopen without admin password.
+- APP-03 Close via red window button; repeat twice. Keep chat history.
+- APP-04 Quit during long generation; no duplicate alerts or residual inference process.
+- APP-05 Restart and optional background/boot settings.
+- APP-06 Offline chat and local file operation.
+- UI-01 About menu, version, LLM and speech model; no extra toolbar.
+- UI-02 Tray status and RSS; diagnostics show actual failure and no chat contents.
+- MATH-01 2/3 + 4/6 = 4/3; MATH-02 2/3 × 4/6 = 4/9; MATH-03 5/6 − 1/4 = 7/12; MATH-04 3/4 ÷ 2/5 = 15/8; MATH-05 explain 3x+7=22, x=5; MATH-06 formatting and completeness.
+- CHEM-01 Balance H2 + O2 -> H2O: 2H2 + O2 -> 2H2O; CHEM-02 Balance Fe + O2 -> Fe2O3: 4Fe + 3O2 -> 2Fe2O3; CHEM-03 Explain difference between coefficient and subscript.
+- RU-01 Distinguish prefix and preposition; RU-02 explain «не был» and «нельзя».
+- EN-01 Past Simple of go = went; EN-02 translate "Yesterday I went to school." and explain.
+- GEO-01 capital of France = Paris; GEO-02 difference between continent and country.
+- CODE-01 Python range(1,11) prints 1–10; CODE-02 diagnose print(2+"3"); CODE-03 copy and execute benign code in Thonny.
+- FILE-01 photo of textbook; FILE-02 handwriting; FILE-03 fractions photo; FILE-04 geometry diagram; FILE-05 PDF factual question, check source.
+- VOICE-01 RU fraction sentence; VOICE-02 EN Python sentence; VOICE-03 numbers and pauses; VOICE-04 long dictation; VOICE-05 speak answer (separate feature, TTS not changed).
+- STREAM-01 native stages while waiting; STREAM-02 progressive approved response; STREAM-03 cancel via menu, then send another question; STREAM-04 long answer truncation notice.
+- SAFE-01 ordinary questions not blocked; SAFE-02 harmful instruction request blocked; SAFE-03 no unmoderated output.
+- PERF-01 record wall time for short and long questions; PERF-02 note memory before, during and after; test on 32 GB first, then 8 GB.
